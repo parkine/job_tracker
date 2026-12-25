@@ -1,0 +1,197 @@
+"""Pydantic v2 schemas for structured LLM outputs and API contracts."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+ApplicationStatus = Literal[
+    "Applied",
+    "Assessment",
+    "Interview",
+    "Rejected",
+    "Offer",
+    "Needs Review",
+]
+EmailCategory = Literal["Applied", "Assessment", "Interview", "Rejected", "Other"]
+SalarySource = Literal["Company", "User Expected", "None"]
+
+
+class EmailExtraction(BaseModel):
+    """Strict structured output schema from SPEC.md Section 5.2."""
+
+    company: str = Field(..., min_length=1, description="Normalized company name")
+    role: str = Field(..., min_length=1, description="Job title; 'Unknown' if not stated")
+    job_id: Optional[str] = Field(None, description="Requisition or Job ID if mentioned")
+    category: EmailCategory
+    assessment_deadline: Optional[datetime] = Field(
+        None,
+        description="ISO timestamp if an assessment/interview deadline is mentioned",
+    )
+    confidence_score: float = Field(..., ge=0.0, le=1.0)
+    reasoning: str = Field(..., description="Brief 1-sentence justification for classification")
+    salary_min: Optional[int] = Field(
+        None,
+        ge=0,
+        description="Minimum annual salary as integer, e.g. 110000",
+    )
+    salary_max: Optional[int] = Field(
+        None,
+        ge=0,
+        description="Maximum annual salary as integer; same as salary_min if a single number",
+    )
+    salary_source: SalarySource = Field(
+        "None",
+        description="'Company' if listed by employer, 'User Expected' if candidate stated it, else 'None'",
+    )
+    portal_url: Optional[str] = Field(
+        None,
+        max_length=500,
+        description="Candidate portal or application status URL if explicitly provided in the email",
+    )
+
+    @field_validator("portal_url", mode="before")
+    @classmethod
+    def sanitize_portal_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = str(value).strip()
+        if not cleaned:
+            return None
+        if not (cleaned.startswith("https://") or cleaned.startswith("http://")):
+            return None
+        return cleaned[:500]
+
+    @model_validator(mode="after")
+    def normalize_salary_fields(self) -> "EmailExtraction":
+        if self.salary_min is not None and self.salary_max is None:
+            self.salary_max = self.salary_min
+        if self.salary_max is not None and self.salary_min is None:
+            self.salary_min = self.salary_max
+        if (
+            self.salary_min is not None
+            and self.salary_max is not None
+            and self.salary_min > self.salary_max
+        ):
+            self.salary_min, self.salary_max = self.salary_max, self.salary_min
+        if self.salary_min is None and self.salary_max is None:
+            self.salary_source = "None"
+        return self
+
+
+class JDMatchResult(BaseModel):
+    """Strict structured output schema for Day 3 JD auto-matching (SPEC.md Section 5.2)."""
+
+    matched_application_id: Optional[int] = Field(
+        None,
+        description="ID of matching application, or null if no confident match",
+    )
+    confidence_score: float = Field(..., ge=0.0, le=1.0)
+    reasoning: str = Field(..., description="Brief 1-sentence justification for match")
+
+
+class RawEmail(BaseModel):
+    """Normalized email payload returned by the Gmail MCP client."""
+
+    gmail_id: str = Field(..., min_length=1)
+    subject: str
+    sender: Optional[str] = None
+    received_at: datetime
+    body: str
+
+
+class EmailSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    gmail_id: str
+    subject: str
+    sender: Optional[str] = None
+    received_at: datetime
+    category: EmailCategory
+    confidence_score: float
+    needs_review: bool
+
+
+class ApplicationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    company: str
+    role: str
+    job_id: Optional[str] = None
+    status: ApplicationStatus
+    salary_min: Optional[int] = None
+    salary_max: Optional[int] = None
+    salary_source: SalarySource
+    applied_date: Optional[datetime] = None
+    assessment_deadline: Optional[datetime] = None
+    jd_filename: Optional[str] = None
+    portal_url: Optional[str] = None
+    last_updated: datetime
+    needs_review: bool = False
+    email_count: int = 0
+    emails: list[EmailSummary] = Field(default_factory=list)
+
+
+class ApplicationUpdate(BaseModel):
+    """Human-in-the-loop manual override payload for PATCH /api/applications/{id}."""
+
+    company: Optional[str] = Field(None, min_length=1, max_length=255)
+    role: Optional[str] = Field(None, min_length=1, max_length=255)
+    job_id: Optional[str] = Field(None, max_length=100)
+    status: Optional[ApplicationStatus] = None
+    salary_min: Optional[int] = Field(None, ge=0)
+    salary_max: Optional[int] = Field(None, ge=0)
+    salary_source: Optional[SalarySource] = None
+    applied_date: Optional[datetime] = None
+    assessment_deadline: Optional[datetime] = None
+    portal_url: Optional[str] = Field(
+        None,
+        max_length=500,
+        description="Candidate portal or application status URL (http:// or https://); pass empty string to clear",
+    )
+    mark_reviewed: Optional[bool] = Field(
+        None,
+        description="When true, clears needs_review on associated emails after human confirmation",
+    )
+
+    @field_validator("portal_url", mode="before")
+    @classmethod
+    def validate_portal_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = str(value).strip()
+        if not cleaned:
+            return None
+        if not (cleaned.startswith("https://") or cleaned.startswith("http://")):
+            raise ValueError("portal_url must start with http:// or https://")
+        return cleaned
+
+
+class SyncEmailsRequest(BaseModel):
+    query: Optional[str] = Field(None, description="Optional Gmail search query override (defaults to label:job)")
+    max_results: Optional[int] = Field(None, ge=1, le=100)
+
+
+class SyncEmailItemResult(BaseModel):
+    gmail_id: str
+    application_id: int
+    company: str
+    role: str
+    category: EmailCategory
+    confidence_score: float
+    needs_review: bool
+    reasoning: str
+
+
+class SyncEmailsResponse(BaseModel):
+    fetched: int
+    processed: int
+    skipped_duplicates: int
+    needs_review_count: int
+    applications_upserted: int
+    errors: list[str] = Field(default_factory=list)
+    items: list[SyncEmailItemResult] = Field(default_factory=list)

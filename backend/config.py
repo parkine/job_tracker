@@ -1,0 +1,58 @@
+"""Application settings loaded from environment variables."""
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Central configuration for the Job Tracker backend.
+
+    Secrets (such as GEMINI_API_KEY) are never logged or serialized in responses.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # Gemini API
+    gemini_api_key: str = Field(default="", repr=False)
+    gemini_primary_model: str = "gemini-2.5-flash"
+    gemini_benchmark_model: str = "gemini-2.5-pro"
+    gemini_embedding_model: str = "text-embedding-004"
+
+    # Database
+    database_url: str = "postgresql+psycopg://jobtracker:jobtracker@localhost:5432/jobtracker"
+
+    # Gmail MCP (Read-Only)
+    mcp_transport: Literal["stdio", "sse", "mock"] = "stdio"
+    mcp_server_url: str = ""
+    mcp_gmail_tool_name: str = "search_emails"
+    gmail_label_query: str = "label:job"
+    gmail_max_results: int = 25
+    gmail_credentials_path: str = "secrets/credential.json"
+    gmail_token_path: str = "secrets/token.json"
+
+    # Thresholds (per SPEC.md)
+    email_confidence_threshold: float = 0.75
+    jd_match_confidence_threshold: float = 0.85
+
+    # Prompt versioning
+    extraction_prompt_version: str = "extraction_v1"
+
+    # Logging
+    log_level: str = "INFO"
+
+    @property
+    def prompts_dir(self) -> Path:
+        return Path(__file__).resolve().parent / "prompts"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
