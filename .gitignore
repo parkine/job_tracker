@@ -1,0 +1,39 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Secrets & Credentials (NEVER commit)
+.env
+.env.*
+!.env.example
+credential.json
+credentials.json
+token.json
+*client_secret*.json
+secrets/*
+!secrets/.gitkeep
+
+# Local data & uploads
+uploads/
+*.pdf
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
+
+
+credential.json
