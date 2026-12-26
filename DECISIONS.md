@@ -26,3 +26,20 @@ This log documents key design decisions made during the 3-day rapid prototype sp
 ### 5. `EmbeddingVector` Dual-Dialect SQLAlchemy Type
 - **Decision:** Wrapped `pgvector.sqlalchemy.Vector(768)` in a `TypeDecorator` that uses `Vector(768)` on PostgreSQL and `JSON` on SQLite.
 - **Trade-off:** Allows `pytest backend/tests` to run fast, isolated unit/API tests in-memory without requiring a live Postgres instance, while production/Docker Compose runs on real PostgreSQL 16 + `pgvector`.
+
+---
+
+## Phase 2A: PDF RAG Ingestion & Vector Search
+
+### 6. Recursive Character Chunking (500 Tokens / 100 Overlap via 4 chars/token Heuristic)
+- **Decision:** Implemented recursive boundary-aware splitting (`\n\n` -> `\n` -> `. ` -> ` `) in `backend/services/rag.py` targeting `2000` chars (~500 tokens) with `400` chars (~100 tokens) overlap, snapped to word boundaries.
+- **Trade-off:** Avoids heavy external tokenizer dependencies (`tiktoken`/LangChain) and keeps the Docker image lean, with ~5–10% variance from exact Gemini token counts—acceptable for JD paragraphs where semantic boundary preservation matters more than exact token count.
+
+### 7. Asymmetric Gemini Embedding Task Types (`RETRIEVAL_DOCUMENT` vs `RETRIEVAL_QUERY`)
+- **Decision:** `GeminiEmbedder` passes `task_type="RETRIEVAL_DOCUMENT"` when indexing JD chunks and `task_type="RETRIEVAL_QUERY"` when embedding user search queries, pinned to `output_dimensionality=768` (`text-embedding-004`).
+- **Trade-off:** Slightly more explicit API surface (`embed_documents` vs `embed_query`), but measurably improves retrieval relevance for short questions matched against longer JD paragraphs.
+
+### 8. Idempotent JD Re-Upload & Cosine Similarity Threshold (`0.25`)
+- **Decision:** Uploading a new JD PDF to `POST /api/applications/{id}/upload-jd` atomically deletes prior `source_type='jd_pdf'` chunks for that application (preserving `'email'` chunks) before inserting the new 1-indexed chunks (`[JD Chunk #1]`, ...). Vector retrieval drops chunks with cosine similarity `< 0.25`.
+- **Trade-off:** Keeps one canonical JD per application so outdated job descriptions never pollute RAG citations; the `0.25` floor prevents low-relevance noise from reaching the chatbot while staying permissive enough for paraphrased questions.
+
