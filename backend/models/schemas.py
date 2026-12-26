@@ -195,3 +195,31 @@ class SyncEmailsResponse(BaseModel):
     applications_upserted: int
     errors: list[str] = Field(default_factory=list)
     items: list[SyncEmailItemResult] = Field(default_factory=list)
+
+
+class JDUploadResponse(BaseModel):
+    """Response returned by POST /api/applications/{id}/upload-jd."""
+
+    application_id: int
+    company: str
+    role: str
+    filename: str
+    page_count: int
+    chunk_count: int
+    embedding_dimensions: int
+    preview: str
+
+
+class RetrievedChunk(BaseModel):
+    """Vector similarity search match returned by search_job_docs_vector."""
+
+    chunk_id: int
+    application_id: Optional[int] = None
+    company: Optional[str] = None
+    role: Optional[str] = None
+    source_type: Literal["jd_pdf", "email"]
+    filename: Optional[str] = None
+    chunk_index: int
+    content: str
+    similarity: float = Field(..., ge=-1.0, le=1.0)
+    citation: str

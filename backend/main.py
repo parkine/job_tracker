@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import get_settings
 from backend.db.database import init_db
-from backend.routers import applications, sync
+from backend.routers import applications, documents, sync
 
 settings = get_settings()
 
@@ -46,6 +46,7 @@ app.add_middleware(
 
 app.include_router(sync.router)
 app.include_router(applications.router)
+app.include_router(documents.router)
 
 
 @app.get("/health", tags=["system"])

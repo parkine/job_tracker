@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     email_confidence_threshold: float = 0.75
     jd_match_confidence_threshold: float = 0.85
 
+    # RAG chunking & embedding (per SPEC.md: 500 tokens, 100 overlap, 768 dims)
+    rag_chunk_tokens: int = 500
+    rag_chunk_overlap_tokens: int = 100
+    rag_embedding_dims: int = 768
+    rag_max_pdf_bytes: int = 10 * 1024 * 1024  # 10 MB safety limit
+    rag_similarity_threshold: float = 0.25
+
     # Prompt versioning
     extraction_prompt_version: str = "extraction_v1"
 
