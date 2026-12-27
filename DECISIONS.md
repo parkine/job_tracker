@@ -83,6 +83,15 @@ This log documents key design decisions made during the 3-day rapid prototype sp
 - **Decision:** Updated default env/config models from retired `gemini-2.5-*` and `text-embedding-004` to `gemini-3.5-flash-lite` (primary fast/low-cost), `gemini-3.5-flash` (benchmark comparison), and `gemini-embedding-001` with `output_dimensionality=768` (Matryoshka truncation matching Postgres `vector(768)`).
 - **Trade-off:** All model IDs remain env-configurable via `.env` so any compatible Gemini model pair can be benchmarked without code changes.
 
+---
+
+## Phase 3C: Automated LLM & RAG Evaluation Suite
+
+### 16. Golden Dataset Coverage & Empirical Model Selection (`evals/run_evals.py`)
+- **Decision:** Built a versioned `evals/golden_dataset.json` (`v1.0.0`) covering 8 structured extraction cases (ATS vendor stripping, salary source disambiguation, PII redaction, ambiguous low-confidence newsletters, and prompt-injection hardening) plus 5 hybrid SQL/Vector RAG & missing-JD refusal cases, seeded into an isolated in-memory database per run.
+- **Measured Result:** Live evaluation confirmed `gemini-3.5-flash-lite` achieved 100% across extraction, guardrails, tool routing, and grounded citations ($0.2236 / 1k calls), outperforming `gemini-3.1-flash-lite` on citation grounding (80%) while remaining ~5–10x faster than thinking-heavy `gemini-3.5-flash` on Free Tier quotas.
+
+
 
 
 
