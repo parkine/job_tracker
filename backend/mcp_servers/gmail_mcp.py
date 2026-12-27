@@ -120,23 +120,57 @@ def _parse_received_at(headers: dict[str, str], internal_date_ms: str | None) ->
     return datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
 
 
+_MAX_LIST_IDS = 2000
+
+
+def _collect_message_ids(service: Any, query: str) -> list[str]:
+    """Paginate through Gmail messages.list via nextPageToken up to _MAX_LIST_IDS."""
+    all_ids: list[str] = []
+    page_token: str | None = None
+
+    while len(all_ids) < _MAX_LIST_IDS:
+        page_limit = min(100, _MAX_LIST_IDS - len(all_ids))
+        params: dict[str, Any] = {
+            "userId": "me",
+            "q": query,
+            "maxResults": page_limit,
+        }
+        if page_token:
+            params["pageToken"] = page_token
+
+        response = service.users().messages().list(**params).execute()
+        refs = response.get("messages", []) or []
+        for ref in refs:
+            msg_id = ref.get("id")
+            if msg_id:
+                all_ids.append(str(msg_id))
+
+        page_token = response.get("nextPageToken")
+        if not page_token or not refs:
+            break
+
+    return all_ids
+
+
 @mcp.tool()
-def search_emails(query: str = "label:job", max_results: int = 25) -> str:
-    """Search Gmail messages (read-only) and return structured JSON email records."""
-    clamped_max = max(1, min(int(max_results), 100))
+def search_emails(
+    query: str = "label:job",
+    max_results: int = 25,
+    skip_ids: list[str] | None = None,
+) -> str:
+    """Search Gmail messages (read-only), paginate via nextPageToken, and skip already-synced IDs."""
+    clamped_max = max(1, min(int(max_results), 250))
+    skip_set = {str(mid) for mid in (skip_ids or []) if mid}
     service = _load_gmail_service()
 
-    response = (
-        service.users()
-        .messages()
-        .list(userId="me", q=query, maxResults=clamped_max)
-        .execute()
-    )
-    message_refs = response.get("messages", []) or []
+    all_ids = _collect_message_ids(service, query)
+    new_ids = [mid for mid in all_ids if mid not in skip_set]
+    skipped_existing = len(all_ids) - len(new_ids)
+    batch_ids = new_ids[:clamped_max]
+    remaining_unsynced = max(0, len(new_ids) - len(batch_ids))
 
     results: list[dict[str, Any]] = []
-    for ref in message_refs:
-        msg_id = ref["id"]
+    for msg_id in batch_ids:
         msg = (
             service.users()
             .messages()
@@ -160,7 +194,14 @@ def search_emails(query: str = "label:job", max_results: int = 25) -> str:
             }
         )
 
-    return json.dumps(results)
+    return json.dumps(
+        {
+            "emails": results,
+            "total_matched": len(all_ids),
+            "skipped_existing": skipped_existing,
+            "remaining_unsynced": remaining_unsynced,
+        }
+    )
 
 
 if __name__ == "__main__":

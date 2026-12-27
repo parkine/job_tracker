@@ -124,7 +124,7 @@ def _upsert_application(
             salary_min=extraction.salary_min,
             salary_max=extraction.salary_max,
             salary_source=extraction.salary_source,
-            applied_date=received_at if extraction.category == "Applied" else None,
+            applied_date=received_at if extraction.category != "Other" else None,
             assessment_deadline=extraction.assessment_deadline,
             portal_url=extraction.portal_url,
             last_updated=_utcnow(),
@@ -138,6 +138,8 @@ def _upsert_application(
         if extraction.category == "Applied":
             if app.applied_date is None or received_at < app.applied_date:
                 app.applied_date = received_at
+        elif extraction.category != "Other" and app.applied_date is None:
+            app.applied_date = received_at
         if extraction.assessment_deadline is not None:
             app.assessment_deadline = extraction.assessment_deadline
         if extraction.portal_url and not app.portal_url:
@@ -167,21 +169,28 @@ async def sync_emails_pipeline(
     client = mcp_client or GmailMCPClient(settings=cfg)
     llm_extractor = extractor or EmailExtractor(settings=cfg)
 
-    raw_emails: list[RawEmail] = await client.fetch_job_emails(
-        query=query,
-        max_results=max_results,
-    )
+    existing_ids = set(db.scalars(select(Email.gmail_id)).all())
 
-    existing_ids = set(
-        db.scalars(
-            select(Email.gmail_id).where(
-                Email.gmail_id.in_([e.gmail_id for e in raw_emails])
-            )
-        ).all()
-    ) if raw_emails else set()
+    if hasattr(client, "fetch_job_emails_batch"):
+        batch_result = await client.fetch_job_emails_batch(
+            query=query,
+            max_results=max_results,
+            skip_ids=existing_ids,
+        )
+        raw_emails = batch_result.emails
+        total_matched = batch_result.total_matched
+        skipped_duplicates = batch_result.skipped_existing
+        remaining_unsynced = batch_result.remaining_unsynced
+    else:
+        raw_emails = await client.fetch_job_emails(
+            query=query,
+            max_results=max_results,
+        )
+        total_matched = len(raw_emails)
+        skipped_duplicates = 0
+        remaining_unsynced = 0
 
     processed = 0
-    skipped_duplicates = 0
     needs_review_count = 0
     upserted_app_ids: set[int] = set()
     errors: list[str] = []
@@ -246,6 +255,8 @@ async def sync_emails_pipeline(
         fetched=len(raw_emails),
         processed=processed,
         skipped_duplicates=skipped_duplicates,
+        total_matched=total_matched,
+        remaining_unsynced=remaining_unsynced,
         needs_review_count=needs_review_count,
         applications_upserted=len(upserted_app_ids),
         errors=errors,

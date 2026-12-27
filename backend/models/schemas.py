@@ -173,7 +173,7 @@ class ApplicationUpdate(BaseModel):
 
 class SyncEmailsRequest(BaseModel):
     query: Optional[str] = Field(None, description="Optional Gmail search query override (defaults to label:job)")
-    max_results: Optional[int] = Field(None, ge=1, le=100)
+    max_results: Optional[int] = Field(None, ge=1, le=250)
 
 
 class SyncEmailItemResult(BaseModel):
@@ -191,6 +191,8 @@ class SyncEmailsResponse(BaseModel):
     fetched: int
     processed: int
     skipped_duplicates: int
+    total_matched: int = 0
+    remaining_unsynced: int = 0
     needs_review_count: int
     applications_upserted: int
     errors: list[str] = Field(default_factory=list)
