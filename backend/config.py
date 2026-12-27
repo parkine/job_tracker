@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     # Prompt versioning
     extraction_prompt_version: str = "extraction_v1"
     chat_prompt_version: str = "chat_agent_v1"
+    jd_match_prompt_version: str = "jd_match_v1"
     chat_max_tool_rounds: int = 4
 
     # Logging

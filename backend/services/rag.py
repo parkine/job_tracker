@@ -14,12 +14,20 @@ from google import genai
 from google.genai import types
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from backend.config import Settings, get_settings
 from backend.models.db_models import Application, DocumentChunk
-from backend.models.schemas import JDUploadResponse, RetrievedChunk
+from backend.models.schemas import (
+    AutoJDUploadResponse,
+    DocumentAssignResponse,
+    JDMatchResult,
+    JDUploadResponse,
+    RetrievedChunk,
+    UnassignedDocumentResponse,
+)
+from backend.services.extraction import load_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +45,17 @@ class EmbeddingProvider(Protocol):
     def embed_query(self, text: str) -> list[float]: ...
 
 
+class JDMatcherProvider(Protocol):
+    """Protocol for matching a JD PDF's page 1 text against tracked applications."""
+
+    def match(
+        self,
+        filename: str,
+        page1_text: str,
+        candidates: list[Application],
+    ) -> JDMatchResult: ...
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -52,8 +71,8 @@ def sanitize_filename(filename: str | None) -> str:
     return cleaned[:255]
 
 
-def extract_pdf_text(pdf_bytes: bytes) -> tuple[str, int]:
-    """Extract cleaned plain text and page count from a PDF byte stream using pypdf."""
+def extract_pdf_pages(pdf_bytes: bytes) -> tuple[list[str], int]:
+    """Extract cleaned per-page text and total page count from a PDF byte stream."""
     if not pdf_bytes:
         raise ValueError("Uploaded PDF file is empty.")
 
@@ -79,13 +98,18 @@ def extract_pdf_text(pdf_bytes: bytes) -> tuple[str, int]:
         if cleaned:
             page_texts.append(cleaned)
 
-    full_text = "\n\n".join(page_texts).strip()
-    if not full_text:
+    if not page_texts:
         raise ValueError(
             "No extractable text found in PDF (it may be a scanned image without OCR)."
         )
 
-    return full_text, page_count
+    return page_texts, page_count
+
+
+def extract_pdf_text(pdf_bytes: bytes) -> tuple[str, int]:
+    """Extract cleaned plain text and page count from a PDF byte stream using pypdf."""
+    page_texts, page_count = extract_pdf_pages(pdf_bytes)
+    return "\n\n".join(page_texts).strip(), page_count
 
 
 def _recursive_split(text: str, max_chars: int, separators: tuple[str, ...]) -> list[str]:
@@ -242,6 +266,343 @@ class GeminiEmbedder:
     def embed_query(self, text: str) -> list[float]:
         vectors = self._embed_batch([text], task_type="RETRIEVAL_QUERY")
         return vectors[0]
+
+
+class GeminiJDMatcher:
+    """Matches a JD PDF's page 1 excerpt against tracked applications via Gemini structured output."""
+
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        model_name: str | None = None,
+        prompt_version: str | None = None,
+        client: genai.Client | None = None,
+    ) -> None:
+        self.settings = settings or get_settings()
+        self.model_name = model_name or self.settings.gemini_primary_model
+        self.prompt_version = prompt_version or self.settings.jd_match_prompt_version
+        self.system_prompt = load_prompt(self.prompt_version, self.settings.prompts_dir)
+        self._client = client
+
+    def _get_client(self) -> genai.Client:
+        if self._client is None:
+            if not self.settings.gemini_api_key:
+                raise RuntimeError(
+                    "GEMINI_API_KEY is not set. Add it to your .env file before running JD auto-matching."
+                )
+            self._client = genai.Client(api_key=self.settings.gemini_api_key)
+        return self._client
+
+    def match(
+        self,
+        filename: str,
+        page1_text: str,
+        candidates: list[Application],
+    ) -> JDMatchResult:
+        if not candidates:
+            return JDMatchResult(
+                matched_application_id=None,
+                confidence_score=0.0,
+                reasoning="No tracked applications exist yet; saved as unassigned.",
+            )
+
+        candidate_lines = [
+            f"- id={app.id} | company={app.company} | role={app.role} | "
+            f"job_id={app.job_id or 'None'} | status={app.status}"
+            for app in candidates
+        ]
+        user_message = (
+            f"FILENAME: {filename}\n\n"
+            f"CANDIDATE APPLICATIONS:\n" + "\n".join(candidate_lines) + "\n\n"
+            f"PDF PAGE 1 EXCERPT:\n{page1_text[:3000]}"
+        )
+
+        client = self._get_client()
+        response = client.models.generate_content(
+            model=self.model_name,
+            contents=user_message,
+            config=types.GenerateContentConfig(
+                system_instruction=self.system_prompt,
+                temperature=0.0,
+                response_mime_type="application/json",
+                response_schema=JDMatchResult,
+            ),
+        )
+        parsed = getattr(response, "parsed", None)
+        if isinstance(parsed, JDMatchResult):
+            return parsed
+        raw_json = getattr(response, "text", None)
+        if not raw_json:
+            raise ValueError("Gemini returned an empty response for JDMatchResult.")
+        return JDMatchResult.model_validate_json(raw_json)
+
+
+def _find_exact_job_id_match(
+    candidates: list[Application],
+    filename: str,
+    page1_text: str,
+) -> Application | None:
+    """Return a unique application whose non-empty job_id appears verbatim in page 1 or filename."""
+    haystack = f"{filename}\n{page1_text}"
+    matches: list[Application] = []
+    for app in candidates:
+        job_id = (app.job_id or "").strip()
+        if len(job_id) < 3:
+            continue
+        pattern = re.compile(rf"(?<![A-Za-z0-9]){re.escape(job_id)}(?![A-Za-z0-9])", re.IGNORECASE)
+        if pattern.search(haystack):
+            matches.append(app)
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def ingest_jd_pdf_auto(
+    db: Session,
+    filename: str,
+    pdf_bytes: bytes,
+    embedder: EmbeddingProvider | None = None,
+    matcher: JDMatcherProvider | None = None,
+    settings: Settings | None = None,
+) -> AutoJDUploadResponse:
+    """Global PDF upload: exact job_id match first, LLM fallback (>= 0.85 auto-links, else unassigned)."""
+    cfg = settings or get_settings()
+    if len(pdf_bytes) > cfg.rag_max_pdf_bytes:
+        raise ValueError(
+            f"PDF exceeds maximum allowed size of {cfg.rag_max_pdf_bytes // (1024 * 1024)} MB."
+        )
+
+    safe_name = sanitize_filename(filename)
+    page_texts, page_count = extract_pdf_pages(pdf_bytes)
+    page1_text = page_texts[0]
+    full_text = "\n\n".join(page_texts).strip()
+
+    chunks = recursive_chunk_text(
+        full_text,
+        chunk_tokens=cfg.rag_chunk_tokens,
+        overlap_tokens=cfg.rag_chunk_overlap_tokens,
+    )
+    if not chunks:
+        raise ValueError("PDF did not produce any text chunks.")
+
+    active_embedder = embedder or GeminiEmbedder(settings=cfg)
+    vectors = active_embedder.embed_documents(chunks)
+    if len(vectors) != len(chunks):
+        raise ValueError("Embedder returned a mismatched number of vectors.")
+    for vec in vectors:
+        if len(vec) != cfg.rag_embedding_dims:
+            raise ValueError(
+                f"Invalid embedding dimensionality: expected {cfg.rag_embedding_dims}, got {len(vec)}."
+            )
+
+    # Fetch candidate applications (open/non-rejected first for priority).
+    all_apps = list(
+        db.scalars(
+            select(Application).order_by(Application.last_updated.desc(), Application.id.desc())
+        ).all()
+    )
+    open_apps = [a for a in all_apps if a.status != "Rejected"]
+    candidates = open_apps if open_apps else all_apps
+    candidate_by_id = {app.id: app for app in candidates}
+
+    matched_app: Application | None = None
+    match_method: Literal["exact_job_id", "llm_match", "none"] = "none"
+    confidence_score = 0.0
+    reasoning = "No tracked applications exist yet; saved as unassigned for manual linking."
+
+    if candidates:
+        exact_match = _find_exact_job_id_match(candidates, safe_name, page1_text)
+        if exact_match is not None:
+            matched_app = exact_match
+            match_method = "exact_job_id"
+            confidence_score = 1.0
+            reasoning = (
+                f"Exact job_id match '{exact_match.job_id}' found on Page 1 "
+                f"for {exact_match.company} - {exact_match.role}."
+            )
+        else:
+            active_matcher = matcher or GeminiJDMatcher(settings=cfg)
+            llm_result = active_matcher.match(safe_name, page1_text, candidates)
+            match_method = "llm_match"
+            confidence_score = llm_result.confidence_score
+            reasoning = llm_result.reasoning
+            if (
+                llm_result.matched_application_id is not None
+                and llm_result.matched_application_id in candidate_by_id
+                and llm_result.confidence_score >= cfg.jd_match_confidence_threshold
+            ):
+                matched_app = candidate_by_id[llm_result.matched_application_id]
+
+    if matched_app is not None:
+        # Auto-linked: replace prior jd_pdf chunks for this application.
+        db.execute(
+            delete(DocumentChunk).where(
+                DocumentChunk.application_id == matched_app.id,
+                DocumentChunk.source_type == "jd_pdf",
+            )
+        )
+        for idx, (chunk_text, vector) in enumerate(zip(chunks, vectors), start=1):
+            db.add(
+                DocumentChunk(
+                    application_id=matched_app.id,
+                    source_type="jd_pdf",
+                    filename=safe_name,
+                    chunk_index=idx,
+                    content=chunk_text,
+                    embedding=vector,
+                )
+            )
+        matched_app.jd_filename = safe_name
+        matched_app.last_updated = _utcnow()
+        db.commit()
+
+        logger.info(
+            "Auto-linked JD PDF filename=%s application_id=%d method=%s confidence=%.2f",
+            safe_name,
+            matched_app.id,
+            match_method,
+            confidence_score,
+        )
+        return AutoJDUploadResponse(
+            status="auto_linked",
+            match_method=match_method,
+            matched_application_id=matched_app.id,
+            company=matched_app.company,
+            role=matched_app.role,
+            filename=safe_name,
+            page_count=page_count,
+            chunk_count=len(chunks),
+            embedding_dimensions=cfg.rag_embedding_dims,
+            confidence_score=confidence_score,
+            reasoning=reasoning,
+            preview=chunks[0][:240],
+        )
+
+    # Unassigned (< 0.85 confidence or no match): replace prior unassigned chunks for same filename.
+    db.execute(
+        delete(DocumentChunk).where(
+            DocumentChunk.application_id.is_(None),
+            DocumentChunk.source_type == "jd_pdf",
+            DocumentChunk.filename == safe_name,
+        )
+    )
+    for idx, (chunk_text, vector) in enumerate(zip(chunks, vectors), start=1):
+        db.add(
+            DocumentChunk(
+                application_id=None,
+                source_type="jd_pdf",
+                filename=safe_name,
+                chunk_index=idx,
+                content=chunk_text,
+                embedding=vector,
+            )
+        )
+    db.commit()
+
+    logger.info(
+        "Saved unassigned JD PDF filename=%s method=%s confidence=%.2f chunks=%d",
+        safe_name,
+        match_method,
+        confidence_score,
+        len(chunks),
+    )
+    return AutoJDUploadResponse(
+        status="unassigned",
+        match_method=match_method,
+        matched_application_id=None,
+        company=None,
+        role=None,
+        filename=safe_name,
+        page_count=page_count,
+        chunk_count=len(chunks),
+        embedding_dimensions=cfg.rag_embedding_dims,
+        confidence_score=confidence_score,
+        reasoning=reasoning,
+        preview=chunks[0][:240],
+    )
+
+
+def list_unassigned_documents(db: Session) -> list[UnassignedDocumentResponse]:
+    """Return all unassigned JD PDFs (application_id IS NULL) awaiting manual linking."""
+    rows = db.scalars(
+        select(DocumentChunk)
+        .where(
+            DocumentChunk.application_id.is_(None),
+            DocumentChunk.source_type == "jd_pdf",
+            DocumentChunk.filename.is_not(None),
+        )
+        .order_by(DocumentChunk.filename.asc(), DocumentChunk.chunk_index.asc())
+    ).all()
+
+    grouped: dict[str, list[DocumentChunk]] = {}
+    for row in rows:
+        fname = row.filename or "unknown.pdf"
+        grouped.setdefault(fname, []).append(row)
+
+    return [
+        UnassignedDocumentResponse(
+            filename=fname,
+            chunk_count=len(chunks),
+            preview=chunks[0].content[:240],
+        )
+        for fname, chunks in grouped.items()
+    ]
+
+
+def assign_document_to_application(
+    db: Session,
+    filename: str,
+    application_id: int,
+) -> DocumentAssignResponse:
+    """Manually link an unassigned PDF's chunks to a target application."""
+    safe_name = sanitize_filename(filename)
+    app = db.get(Application, application_id)
+    if app is None:
+        raise LookupError(f"Application {application_id} not found.")
+
+    unassigned_chunks = db.scalars(
+        select(DocumentChunk).where(
+            DocumentChunk.application_id.is_(None),
+            DocumentChunk.source_type == "jd_pdf",
+            DocumentChunk.filename == safe_name,
+        )
+    ).all()
+    if not unassigned_chunks:
+        raise LookupError(f"No unassigned PDF chunks found for filename '{safe_name}'.")
+
+    # Replace any previous jd_pdf chunks on the target application (preserving email chunks).
+    db.execute(
+        delete(DocumentChunk).where(
+            DocumentChunk.application_id == application_id,
+            DocumentChunk.source_type == "jd_pdf",
+        )
+    )
+    db.execute(
+        update(DocumentChunk)
+        .where(
+            DocumentChunk.application_id.is_(None),
+            DocumentChunk.source_type == "jd_pdf",
+            DocumentChunk.filename == safe_name,
+        )
+        .values(application_id=application_id)
+    )
+    app.jd_filename = safe_name
+    app.last_updated = _utcnow()
+    db.commit()
+
+    logger.info(
+        "Manually assigned JD PDF filename=%s to application_id=%d (%d chunks)",
+        safe_name,
+        application_id,
+        len(unassigned_chunks),
+    )
+    return DocumentAssignResponse(
+        filename=safe_name,
+        application_id=app.id,
+        company=app.company,
+        role=app.role,
+        chunks_linked=len(unassigned_chunks),
+    )
 
 
 def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
