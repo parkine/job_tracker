@@ -12,6 +12,7 @@ ApplicationStatus = Literal[
     "Assessment",
     "Interview",
     "Rejected",
+    "Declined",
     "Offer",
     "Needs Review",
 ]

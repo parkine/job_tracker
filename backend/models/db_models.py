@@ -50,7 +50,7 @@ class Application(Base):
     __table_args__ = (
         UniqueConstraint("company", "role", name="uq_applications_company_role"),
         CheckConstraint(
-            "status IN ('Applied', 'Assessment', 'Interview', 'Rejected', 'Offer', 'Needs Review')",
+            "status IN ('Applied', 'Assessment', 'Interview', 'Rejected', 'Declined', 'Offer', 'Needs Review')",
             name="ck_applications_status",
         ),
         CheckConstraint(
