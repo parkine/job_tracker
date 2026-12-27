@@ -210,6 +210,47 @@ class JDUploadResponse(BaseModel):
     preview: str
 
 
+class AutoJDUploadResponse(BaseModel):
+    """Response returned by POST /api/upload-jd-auto."""
+
+    status: Literal["auto_linked", "unassigned"]
+    match_method: Literal["exact_job_id", "llm_match", "none"]
+    matched_application_id: Optional[int] = None
+    company: Optional[str] = None
+    role: Optional[str] = None
+    filename: str
+    page_count: int
+    chunk_count: int
+    embedding_dimensions: int
+    confidence_score: float = Field(..., ge=0.0, le=1.0)
+    reasoning: str
+    preview: str
+
+
+class UnassignedDocumentResponse(BaseModel):
+    """Summary of an unassigned JD PDF awaiting manual human-in-the-loop linking."""
+
+    filename: str
+    chunk_count: int
+    preview: str
+
+
+class DocumentAssignRequest(BaseModel):
+    """Request body for PATCH /api/documents/{filename}/assign."""
+
+    application_id: int = Field(..., ge=1)
+
+
+class DocumentAssignResponse(BaseModel):
+    """Response returned by PATCH /api/documents/{filename}/assign."""
+
+    filename: str
+    application_id: int
+    company: str
+    role: str
+    chunks_linked: int
+
+
 class RetrievedChunk(BaseModel):
     """Vector similarity search match returned by search_job_docs_vector."""
 
