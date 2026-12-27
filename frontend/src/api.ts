@@ -1,0 +1,115 @@
+import type {
+  Application,
+  ApplicationUpdate,
+  AutoJDUploadResponse,
+  ChatRequest,
+  ChatResponse,
+  DocumentAssignResponse,
+  JDUploadResponse,
+  SyncEmailsResponse,
+  UnassignedDocument,
+} from "./types";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
+
+async function handleResponse<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const data = (await res.json()) as { detail?: string };
+      if (data.detail) {
+        detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+      }
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as T;
+}
+
+export async function fetchApplications(params?: {
+  status?: string;
+  search?: string;
+}): Promise<Application[]> {
+  const qs = new URLSearchParams();
+  if (params?.status && params.status !== "All") {
+    qs.set("status", params.status);
+  }
+  if (params?.search && params.search.trim()) {
+    qs.set("search", params.search.trim());
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const res = await fetch(`${API_BASE}/api/applications${suffix}`);
+  return handleResponse<Application[]>(res);
+}
+
+export async function syncEmails(maxResults = 25): Promise<SyncEmailsResponse> {
+  const res = await fetch(`${API_BASE}/api/sync-emails`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ max_results: maxResults }),
+  });
+  return handleResponse<SyncEmailsResponse>(res);
+}
+
+export async function updateApplication(
+  applicationId: number,
+  payload: ApplicationUpdate
+): Promise<Application> {
+  const res = await fetch(`${API_BASE}/api/applications/${applicationId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<Application>(res);
+}
+
+export async function uploadApplicationJd(
+  applicationId: number,
+  file: File
+): Promise<JDUploadResponse> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/api/applications/${applicationId}/upload-jd`, {
+    method: "POST",
+    body: form,
+  });
+  return handleResponse<JDUploadResponse>(res);
+}
+
+export async function uploadJdAuto(file: File): Promise<AutoJDUploadResponse> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_BASE}/api/upload-jd-auto`, {
+    method: "POST",
+    body: form,
+  });
+  return handleResponse<AutoJDUploadResponse>(res);
+}
+
+export async function fetchUnassignedDocuments(): Promise<UnassignedDocument[]> {
+  const res = await fetch(`${API_BASE}/api/documents/unassigned`);
+  return handleResponse<UnassignedDocument[]>(res);
+}
+
+export async function assignUnassignedDocument(
+  filename: string,
+  applicationId: number
+): Promise<DocumentAssignResponse> {
+  const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(filename)}/assign`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ application_id: applicationId }),
+  });
+  return handleResponse<DocumentAssignResponse>(res);
+}
+
+export async function sendChatMessage(payload: ChatRequest): Promise<ChatResponse> {
+  const res = await fetch(`${API_BASE}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<ChatResponse>(res);
+}

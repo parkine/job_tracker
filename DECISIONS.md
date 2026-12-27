@@ -67,5 +67,14 @@ This log documents key design decisions made during the 3-day rapid prototype sp
 - **Decision:** `POST /api/upload-jd-auto` scans Page 1 + filename for a unique case-insensitive `job_id` match against open applications first (`confidence=1.0`, 0 LLM calls). Only when no unique `job_id` matches does it call Gemini (`jd_match_v1.txt`, `response_schema=JDMatchResult`), auto-linking only when `confidence_score >= 0.85` and `matched_application_id` is in the candidate set; otherwise chunks are persisted with `application_id = NULL` for manual dropdown assignment via `PATCH /api/documents/{filename}/assign`.
 - **Trade-off:** High `0.85` threshold favors precision over recall—slightly more PDFs go to the unassigned queue, but avoids silently attaching a JD to the wrong company/role and poisoning RAG answers.
 
+---
+
+## Phase 3B: React + TypeScript Dashboard & Grounded Chat UI
+
+### 13. Lightweight React Hooks + Same-Origin Proxy (Vite Dev / Nginx Docker)
+- **Decision:** Built the React 18 + TypeScript + Tailwind UI using plain React state/hooks (no Redux per `SPEC.md` non-goals), strict mirrored interfaces in `frontend/src/types.ts`, and relative `/api/*` requests proxied by Vite in local dev (`localhost:5173`) and Nginx in Docker Compose (`localhost:3000`).
+- **Trade-off:** Zero client-side API URL config or CORS headaches across dev and Docker runs, while keeping the bundle small and easy to extend.
+
+
 
 
