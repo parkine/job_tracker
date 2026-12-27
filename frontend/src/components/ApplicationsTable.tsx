@@ -1,7 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CalendarClock,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
   FileCheck2,
   Pencil,
@@ -19,6 +21,7 @@ const FILTER_TABS = [
   "Interview",
   "Offer",
   "Rejected",
+  "Declined",
 ] as const;
 
 interface ApplicationsTableProps {
@@ -102,6 +105,19 @@ export function ApplicationsTable({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadTargetId, setUploadTargetId] = useState<number | null>(null);
   const [uploadingId, setUploadingId] = useState<number | null>(null);
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [statusFilter, searchQuery, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(applications.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const paginatedApplications = applications.slice(startIdx, startIdx + pageSize);
+  const rangeStart = applications.length === 0 ? 0 : startIdx + 1;
+  const rangeEnd = Math.min(startIdx + pageSize, applications.length);
 
   const triggerRowUpload = (applicationId: number) => {
     setUploadTargetId(applicationId);
@@ -210,7 +226,7 @@ export function ApplicationsTable({
                 </td>
               </tr>
             ) : (
-              applications.map((app) => {
+              paginatedApplications.map((app) => {
                 const isUploading = uploadingId === app.id;
                 return (
                   <tr
@@ -235,11 +251,11 @@ export function ApplicationsTable({
                             )}
                           </div>
                           <div className="text-xs text-slate-600">{app.role}</div>
-                          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
-                            {app.job_id && <span>ID: {app.job_id}</span>}
-                            <span>
+                          <div className="mt-0.5 space-y-0.5 text-[11px] text-slate-400">
+                            {app.job_id && <div>ID: {app.job_id}</div>}
+                            <div>
                               {app.email_count} email{app.email_count === 1 ? "" : "s"}
-                            </span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -347,6 +363,58 @@ export function ApplicationsTable({
           </tbody>
         </table>
       </div>
+
+      {!loading && applications.length > 0 && (
+        <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            Showing <span className="font-semibold text-slate-900">{rangeStart}</span>–
+            <span className="font-semibold text-slate-900">{rangeEnd}</span> of{" "}
+            <span className="font-semibold text-slate-900">{applications.length}</span>{" "}
+            application{applications.length === 1 ? "" : "s"}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <label className="inline-flex items-center gap-1.5">
+              <span className="text-slate-500">Rows:</span>
+              <select
+                aria-label="Applications per page"
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+            </label>
+
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Prev
+              </button>
+              <span className="px-2 text-xs font-medium text-slate-700">
+                Page {safePage} of {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Next
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
