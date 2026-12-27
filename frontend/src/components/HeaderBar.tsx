@@ -1,10 +1,10 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Briefcase, FileUp, RefreshCw } from "lucide-react";
 
 interface HeaderBarProps {
   syncing: boolean;
   autoUploading: boolean;
-  onSyncEmails: () => Promise<void>;
+  onSyncEmails: (maxResults: number) => Promise<void>;
   onAutoUploadJd: (file: File) => Promise<void>;
 }
 
@@ -15,6 +15,7 @@ export function HeaderBar({
   onAutoUploadJd,
 }: HeaderBarProps) {
   const globalPdfInputRef = useRef<HTMLInputElement | null>(null);
+  const [batchSize, setBatchSize] = useState<number>(10);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -41,7 +42,7 @@ export function HeaderBar({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             ref={globalPdfInputRef}
             type="file"
@@ -53,17 +54,31 @@ export function HeaderBar({
             type="button"
             disabled={autoUploading}
             onClick={() => globalPdfInputRef.current?.click()}
-            className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
           >
             <FileUp className="h-4 w-4" />
             {autoUploading ? "Matching JD..." : "Auto-Match JD PDF"}
           </button>
 
+          <select
+            aria-label="Emails per sync batch"
+            value={batchSize}
+            disabled={syncing}
+            onChange={(e) => setBatchSize(Number(e.target.value))}
+            className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50"
+          >
+            <option value={1}>1 email</option>
+            <option value={10}>10 emails</option>
+            <option value={25}>25 emails</option>
+            <option value={50}>50 emails</option>
+            <option value={100}>100 emails</option>
+          </select>
+
           <button
             type="button"
             disabled={syncing}
-            onClick={() => void onSyncEmails()}
-            className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-slate-800 disabled:opacity-50"
+            onClick={() => void onSyncEmails(batchSize)}
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-slate-800 disabled:opacity-50"
           >
             <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
             {syncing ? "Syncing Gmail..." : "Sync Gmail"}
