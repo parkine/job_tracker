@@ -41,5 +41,16 @@ services:
       - ./evals:/app/evals
       - ./secrets:/app/secrets:ro
 
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: job_tracker_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
 volumes:
   pgdata:
