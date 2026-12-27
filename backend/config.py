@@ -22,9 +22,9 @@ class Settings(BaseSettings):
 
     # Gemini API
     gemini_api_key: str = Field(default="", repr=False)
-    gemini_primary_model: str = "gemini-2.5-flash"
-    gemini_benchmark_model: str = "gemini-2.5-pro"
-    gemini_embedding_model: str = "text-embedding-004"
+    gemini_primary_model: str = "gemini-3.5-flash-lite"
+    gemini_benchmark_model: str = "gemini-3.5-flash"
+    gemini_embedding_model: str = "gemini-embedding-001"
 
     # Database
     database_url: str = "postgresql+psycopg://jobtracker:jobtracker@localhost:5432/jobtracker"

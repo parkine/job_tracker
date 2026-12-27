@@ -73,6 +73,8 @@ export interface SyncEmailsResponse {
   fetched: number;
   processed: number;
   skipped_duplicates: number;
+  total_matched: number;
+  remaining_unsynced: number;
   needs_review_count: number;
   applications_upserted: number;
   errors: string[];

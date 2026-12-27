@@ -38,6 +38,47 @@ function formatDate(iso: string | null): string {
   return iso.slice(0, 10);
 }
 
+interface StageDateItem {
+  label: string;
+  date: string;
+  tone: string;
+}
+
+function getStageTimeline(app: Application): StageDateItem[] {
+  const stageMap = new Map<string, string>();
+  if (app.applied_date) {
+    stageMap.set("Applied", app.applied_date.slice(0, 10));
+  }
+
+  // Walk emails chronologically so each stage shows its earliest/first recorded date.
+  const sortedEmails = [...app.emails].sort((a, b) =>
+    a.received_at.localeCompare(b.received_at)
+  );
+  for (const email of sortedEmails) {
+    if (email.category === "Other") continue;
+    const day = email.received_at.slice(0, 10);
+    if (!stageMap.has(email.category)) {
+      stageMap.set(email.category, day);
+    }
+  }
+
+  const ordered: Array<{ key: string; tone: string }> = [
+    { key: "Applied", tone: "text-slate-600" },
+    { key: "Assessment", tone: "text-amber-700" },
+    { key: "Interview", tone: "text-indigo-700" },
+    { key: "Rejected", tone: "text-slate-500" },
+  ];
+
+  const items: StageDateItem[] = [];
+  for (const { key, tone } of ordered) {
+    const date = stageMap.get(key);
+    if (date) {
+      items.push({ label: key, date, tone });
+    }
+  }
+  return items;
+}
+
 function formatSalary(app: Application): string {
   if (app.salary_min === null && app.salary_max === null) return "—";
   const fmt = (n: number) => `$${Math.round(n / 1000)}k`;
@@ -213,13 +254,30 @@ export function ApplicationsTable({
                     </td>
 
                     <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-600">
-                      <div>Applied: {formatDate(app.applied_date)}</div>
-                      {app.assessment_deadline && (
-                        <div className="mt-0.5 inline-flex items-center gap-1 font-medium text-amber-700">
-                          <CalendarClock className="h-3.5 w-3.5" />
-                          Due: {formatDate(app.assessment_deadline)}
-                        </div>
-                      )}
+                      {(() => {
+                        const timeline = getStageTimeline(app);
+                        return (
+                          <div className="space-y-0.5">
+                            {timeline.length > 0 ? (
+                              timeline.map((item) => (
+                                <div key={item.label} className={item.tone}>
+                                  <span className="font-medium">{item.label}:</span> {item.date}
+                                </div>
+                              ))
+                            ) : (
+                              <div className="text-slate-400">
+                                Updated: {formatDate(app.last_updated)}
+                              </div>
+                            )}
+                            {app.assessment_deadline && (
+                              <div className="mt-0.5 inline-flex items-center gap-1 font-medium text-amber-700">
+                                <CalendarClock className="h-3.5 w-3.5" />
+                                Due: {formatDate(app.assessment_deadline)}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
 
                     <td className="px-4 py-3.5 text-xs">

@@ -39,18 +39,24 @@ def _to_application_response(app: Application) -> ApplicationResponse:
     )
 
 
+def _application_sort_key(app: Application) -> tuple[datetime, int]:
+    """Chronological activity sort key: most recent email/status activity on top."""
+    if app.emails:
+        latest_email = max(e.received_at for e in app.emails)
+        return (latest_email, app.id)
+    if app.applied_date is not None:
+        return (app.applied_date, app.id)
+    return (app.last_updated, app.id)
+
+
 @router.get("", response_model=list[ApplicationResponse])
 def list_applications(
     status_filter: str | None = Query(default=None, alias="status"),
     search: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> list[ApplicationResponse]:
-    """Return all tracked applications with optional status and search filters."""
-    stmt = (
-        select(Application)
-        .options(selectinload(Application.emails))
-        .order_by(Application.last_updated.desc(), Application.id.desc())
-    )
+    """Return all tracked applications ordered newest-applied first, with optional filters."""
+    stmt = select(Application).options(selectinload(Application.emails))
 
     if status_filter:
         if status_filter == "Needs Review":
@@ -73,7 +79,7 @@ def list_applications(
             )
         )
 
-    apps = db.scalars(stmt).all()
+    apps = sorted(db.scalars(stmt).all(), key=_application_sort_key, reverse=True)
     return [_to_application_response(app) for app in apps]
 
 

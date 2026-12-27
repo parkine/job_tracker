@@ -52,14 +52,18 @@ export function useJobTracker() {
     void loadData();
   }, [loadData]);
 
-  const handleSyncEmails = async () => {
+  const handleSyncEmails = async (maxResults = 10) => {
     setSyncing(true);
     setNotice(null);
     try {
-      const res = await syncEmails(25);
+      const res = await syncEmails(maxResults);
+      const remainingText =
+        res.remaining_unsynced > 0
+          ? ` ${res.remaining_unsynced} remaining unsynced — click Sync Gmail again for the next batch.`
+          : " You are all caught up!";
       setNotice({
         type: "success",
-        message: `Synced ${res.fetched} email(s): ${res.processed} processed, ${res.skipped_duplicates} duplicates skipped, ${res.needs_review_count} flagged for review.`,
+        message: `Synced ${res.processed} new email(s) out of ${res.total_matched || res.fetched} matched (${res.skipped_duplicates} already synced, ${res.needs_review_count} flagged for review).${remainingText}`,
       });
       await loadData();
     } catch (err) {

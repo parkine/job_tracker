@@ -189,8 +189,32 @@ def test_sync_emails_upserts_deduplicates_and_flags_low_confidence(test_client_a
 
 
 def test_list_filter_and_human_in_the_loop_patch(test_client_and_session):
-    client, _ = test_client_and_session
+    client, session_factory = test_client_and_session
     client.post("/api/sync-emails")
+
+    # Chronological activity order: Talent Digest (Dec 20) > Northstar AI (latest email Dec 18).
+    all_apps = client.get("/api/applications").json()
+    assert [a["company"] for a in all_apps] == ["Talent Digest", "Northstar AI"]
+
+    # Adding a newer email (Dec 25) to older-applied Northstar AI moves it to the top.
+    northstar_id = next(a["id"] for a in all_apps if a["company"] == "Northstar AI")
+    with session_factory() as db:
+        db.add(
+            Email(
+                application_id=northstar_id,
+                gmail_id="gmail_004_latest",
+                subject="Final decision update",
+                sender="Northstar <[REDACTED]@northstar-ai.example.com>",
+                received_at=datetime(2026, 12, 25, 12, 0, 0),
+                category="Rejected",
+                raw_body="Update on your application.",
+                confidence_score=0.95,
+                needs_review=False,
+            )
+        )
+        db.commit()
+    reordered = client.get("/api/applications").json()
+    assert [a["company"] for a in reordered] == ["Northstar AI", "Talent Digest"]
 
     # Filter Needs Review
     flagged_resp = client.get("/api/applications", params={"status": "Needs Review"})
@@ -239,3 +263,139 @@ def test_list_filter_and_human_in_the_loop_patch(test_client_and_session):
     after_review = client.get("/api/applications", params={"status": "Needs Review"})
     assert after_review.status_code == 200
     assert after_review.json() == []
+
+
+def test_gmail_mcp_paginates_next_page_token_and_skips_synced_ids(monkeypatch):
+    import json
+    from backend.mcp_servers import gmail_mcp
+
+    fetched_get_ids: list[str] = []
+
+    class FakeExec:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def execute(self):
+            return self._payload
+
+    class FakeMessages:
+        def list(self, **kwargs):
+            token = kwargs.get("pageToken")
+            if token is None:
+                return FakeExec(
+                    {
+                        "messages": [{"id": "m1"}, {"id": "m2"}, {"id": "m3"}],
+                        "nextPageToken": "page_2",
+                    }
+                )
+            return FakeExec(
+                {
+                    "messages": [{"id": "m4"}, {"id": "m5"}],
+                }
+            )
+
+        def get(self, *, userId, id, format):
+            fetched_get_ids.append(id)
+            return FakeExec(
+                {
+                    "id": id,
+                    "internalDate": "1765809000000",
+                    "snippet": f"Body for {id}",
+                    "payload": {
+                        "headers": [
+                            {"name": "Subject", "value": f"Subject {id}"},
+                            {"name": "From", "value": "jobs@example.com"},
+                        ],
+                        "body": {},
+                    },
+                }
+            )
+
+    fake_service = type(
+        "FakeService",
+        (),
+        {"users": lambda self: type("U", (), {"messages": lambda self: FakeMessages()})()},
+    )()
+    monkeypatch.setattr(gmail_mcp, "_load_gmail_service", lambda: fake_service)
+
+    raw_json = gmail_mcp.search_emails(query="label:job", max_results=2, skip_ids=["m1", "m2"])
+    data = json.loads(raw_json)
+
+    assert data["total_matched"] == 5
+    assert data["skipped_existing"] == 2
+    assert data["remaining_unsynced"] == 1
+    assert [e["gmail_id"] for e in data["emails"]] == ["m3", "m4"]
+    # m1 and m2 must NEVER trigger messages.get()!
+    assert fetched_get_ids == ["m3", "m4"]
+
+
+def test_incremental_batch_sync_walks_through_all_emails(monkeypatch):
+    from backend.services.mcp_client import GmailMCPClient
+
+    monkeypatch.setattr("backend.main.init_db", lambda: None)
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    TestingSessionLocal = sessionmaker(
+        bind=engine, autocommit=False, autoflush=False, expire_on_commit=False
+    )
+    Base.metadata.create_all(bind=engine)
+
+    class DynamicMockExtractor:
+        def extract(self, raw_email: RawEmail) -> ExtractionOutput:
+            return ExtractionOutput(
+                extraction=EmailExtraction(
+                    company=f"Company-{raw_email.gmail_id}",
+                    role="AI Engineer",
+                    category="Applied",
+                    confidence_score=0.95,
+                    reasoning="Mock extraction.",
+                ),
+                sanitized_body=sanitize_email_text(raw_email.body),
+                sanitized_sender=sanitize_sender(raw_email.sender),
+                model_name="gemini-2.5-flash",
+                prompt_version="extraction_v1",
+                latency_ms=10.0,
+            )
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    mock_client = GmailMCPClient(settings=Settings(mcp_transport="mock"))
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_mcp_client] = lambda: mock_client
+    app.dependency_overrides[get_email_extractor] = lambda: DynamicMockExtractor()
+
+    try:
+        with TestClient(app) as client:
+            b1 = client.post("/api/sync-emails", json={"max_results": 2}).json()
+            assert b1["total_matched"] == 5
+            assert b1["processed"] == 2
+            assert b1["skipped_duplicates"] == 0
+            assert b1["remaining_unsynced"] == 3
+
+            b2 = client.post("/api/sync-emails", json={"max_results": 2}).json()
+            assert b2["total_matched"] == 5
+            assert b2["processed"] == 2
+            assert b2["skipped_duplicates"] == 2
+            assert b2["remaining_unsynced"] == 1
+
+            b3 = client.post("/api/sync-emails", json={"max_results": 2}).json()
+            assert b3["total_matched"] == 5
+            assert b3["processed"] == 1
+            assert b3["skipped_duplicates"] == 4
+            assert b3["remaining_unsynced"] == 0
+
+            b4 = client.post("/api/sync-emails", json={"max_results": 2}).json()
+            assert b4["processed"] == 0
+            assert b4["skipped_duplicates"] == 5
+            assert b4["remaining_unsynced"] == 0
+    finally:
+        app.dependency_overrides.clear()
+        Base.metadata.drop_all(bind=engine)

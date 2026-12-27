@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import sys
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -132,6 +133,33 @@ def parse_mcp_emails_payload(raw_text: str) -> list[RawEmail]:
     return parsed
 
 
+@dataclass(slots=True)
+class MCPFetchResult:
+    """Paginated batch result returned by GmailMCPClient."""
+
+    emails: list[RawEmail]
+    total_matched: int
+    skipped_existing: int = 0
+    remaining_unsynced: int = 0
+
+
+def parse_mcp_fetch_result(raw_text: str) -> MCPFetchResult:
+    """Parse either a bare JSON list or a paginated envelope from Gmail MCP."""
+    if not raw_text:
+        return MCPFetchResult(emails=[], total_matched=0)
+    data = json.loads(raw_text)
+    if isinstance(data, dict) and "emails" in data:
+        emails = parse_mcp_emails_payload(raw_text)
+        return MCPFetchResult(
+            emails=emails,
+            total_matched=int(data.get("total_matched", len(emails))),
+            skipped_existing=int(data.get("skipped_existing", 0)),
+            remaining_unsynced=int(data.get("remaining_unsynced", 0)),
+        )
+    emails = parse_mcp_emails_payload(raw_text)
+    return MCPFetchResult(emails=emails, total_matched=len(emails))
+
+
 class GmailMCPClient:
     """Async client that fetches job-labeled emails from a read-only Gmail MCP server."""
 
@@ -142,27 +170,56 @@ class GmailMCPClient:
         self,
         query: str | None = None,
         max_results: int | None = None,
+        skip_ids: set[str] | None = None,
     ) -> list[RawEmail]:
+        batch = await self.fetch_job_emails_batch(
+            query=query,
+            max_results=max_results,
+            skip_ids=skip_ids,
+        )
+        return batch.emails
+
+    async def fetch_job_emails_batch(
+        self,
+        query: str | None = None,
+        max_results: int | None = None,
+        skip_ids: set[str] | None = None,
+    ) -> MCPFetchResult:
         search_query = query or self.settings.gmail_label_query
         limit = max_results or self.settings.gmail_max_results
         transport = self.settings.mcp_transport
+        skip_set = skip_ids or set()
 
         logger.info(
-            "Fetching emails via MCP transport=%s query=%r max_results=%d",
+            "Fetching emails via MCP transport=%s query=%r max_results=%d skip_ids=%d",
             transport,
             search_query,
             limit,
+            len(skip_set),
         )
 
         if transport == "mock":
-            return [RawEmail.model_validate(item) for item in SAMPLE_MOCK_EMAILS[:limit]]
+            all_mock = [RawEmail.model_validate(item) for item in SAMPLE_MOCK_EMAILS]
+            unsynced = [e for e in all_mock if e.gmail_id not in skip_set]
+            batch = unsynced[:limit]
+            return MCPFetchResult(
+                emails=batch,
+                total_matched=len(all_mock),
+                skipped_existing=len(all_mock) - len(unsynced),
+                remaining_unsynced=max(0, len(unsynced) - len(batch)),
+            )
 
         if transport == "sse":
             return await self._fetch_via_sse(search_query, limit)
 
-        return await self._fetch_via_stdio(search_query, limit)
+        return await self._fetch_via_stdio(search_query, limit, skip_set)
 
-    async def _fetch_via_stdio(self, query: str, max_results: int) -> list[RawEmail]:
+    async def _fetch_via_stdio(
+        self,
+        query: str,
+        max_results: int,
+        skip_ids: set[str],
+    ) -> MCPFetchResult:
         env = os.environ.copy()
         env["GMAIL_CREDENTIALS_PATH"] = self.settings.gmail_credentials_path
         env["GMAIL_TOKEN_PATH"] = self.settings.gmail_token_path
@@ -172,17 +229,21 @@ class GmailMCPClient:
             args=["-m", "backend.mcp_servers.gmail_mcp"],
             env=env,
         )
+        arguments: dict[str, Any] = {"query": query, "max_results": max_results}
+        if skip_ids:
+            arguments["skip_ids"] = sorted(skip_ids)
+
         async with stdio_client(server_params) as (read_stream, write_stream):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
                 result = await session.call_tool(
                     self.settings.mcp_gmail_tool_name,
-                    arguments={"query": query, "max_results": max_results},
+                    arguments=arguments,
                 )
                 raw_text = _extract_text_from_mcp_result(result)
-                return parse_mcp_emails_payload(raw_text)
+                return parse_mcp_fetch_result(raw_text)
 
-    async def _fetch_via_sse(self, query: str, max_results: int) -> list[RawEmail]:
+    async def _fetch_via_sse(self, query: str, max_results: int) -> MCPFetchResult:
         if not self.settings.mcp_server_url:
             raise RuntimeError("MCP_SERVER_URL must be set when MCP_TRANSPORT='sse'.")
 
@@ -196,4 +257,4 @@ class GmailMCPClient:
                     arguments={"query": query, "max_results": max_results},
                 )
                 raw_text = _extract_text_from_mcp_result(result)
-                return parse_mcp_emails_payload(raw_text)
+                return parse_mcp_fetch_result(raw_text)

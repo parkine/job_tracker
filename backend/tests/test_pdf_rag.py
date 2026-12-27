@@ -214,7 +214,7 @@ def test_gemini_embedder_sets_task_type_and_validates_768_dims():
     assert len(doc_vecs) == 2
     assert len(doc_vecs[0]) == 768
     assert len(query_vec) == 768
-    assert calls[0]["model"] == "text-embedding-004"
+    assert calls[0]["model"] == "gemini-embedding-001"
     assert calls[0]["config"].task_type == "RETRIEVAL_DOCUMENT"
     assert calls[0]["config"].output_dimensionality == 768
     assert calls[1]["config"].task_type == "RETRIEVAL_QUERY"

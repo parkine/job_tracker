@@ -75,6 +75,15 @@ This log documents key design decisions made during the 3-day rapid prototype sp
 - **Decision:** Built the React 18 + TypeScript + Tailwind UI using plain React state/hooks (no Redux per `SPEC.md` non-goals), strict mirrored interfaces in `frontend/src/types.ts`, and relative `/api/*` requests proxied by Vite in local dev (`localhost:5173`) and Nginx in Docker Compose (`localhost:3000`).
 - **Trade-off:** Zero client-side API URL config or CORS headaches across dev and Docker runs, while keeping the bundle small and easy to extend.
 
+### 14. Incremental Paginated Gmail Sync (`nextPageToken` + `skip_ids`)
+- **Decision:** `gmail_mcp.py` enumerates all matching `label:job` IDs via Gmail's `nextPageToken`, subtracts already-synced `gmail_id`s passed from Postgres (`skip_ids`) **before** calling `messages.get(format="full")`, and fetches only the next batch of `N` new emails (`1`/`10`/`25`/`50`/`100`, up to `250`), returning `remaining_unsynced` to the UI.
+- **Trade-off:** Avoids HTTP/Nginx timeouts and Gemini RPM spikes on large inboxes (e.g., 200+ historical job emails) while eliminating redundant Gmail body fetches on repeat syncs.
+
+### 15. Gemini Model Defaults Updated for Live API Availability (`gemini-3.5-flash-lite` / `gemini-3.5-flash` / `gemini-embedding-001`)
+- **Decision:** Updated default env/config models from retired `gemini-2.5-*` and `text-embedding-004` to `gemini-3.5-flash-lite` (primary fast/low-cost), `gemini-3.5-flash` (benchmark comparison), and `gemini-embedding-001` with `output_dimensionality=768` (Matryoshka truncation matching Postgres `vector(768)`).
+- **Trade-off:** All model IDs remain env-configurable via `.env` so any compatible Gemini model pair can be benchmarked without code changes.
+
+
 
 
 
