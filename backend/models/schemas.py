@@ -223,3 +223,40 @@ class RetrievedChunk(BaseModel):
     content: str
     similarity: float = Field(..., ge=-1.0, le=1.0)
     citation: str
+
+
+class ChatHistoryMessage(BaseModel):
+    """Single prior conversation turn sent in POST /api/chat."""
+
+    role: Literal["user", "assistant", "model"]
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
+class ChatRequest(BaseModel):
+    """Request payload for POST /api/chat (SPEC.md Section 6)."""
+
+    message: str = Field(..., min_length=1, max_length=4000)
+    history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=20)
+
+
+class ChatCitation(BaseModel):
+    """Grounded evidence snippet surfaced alongside the chatbot's answer."""
+
+    label: str = Field(..., description="Inline citation tag, e.g. '[JD Chunk #3]' or '[Email: 2026-12-15]'")
+    source_type: Literal["jd_pdf", "email", "application"]
+    company: Optional[str] = None
+    role: Optional[str] = None
+    filename: Optional[str] = None
+    chunk_index: Optional[int] = None
+    similarity: Optional[float] = None
+    snippet: str
+
+
+class ChatResponse(BaseModel):
+    """Response payload for POST /api/chat (SPEC.md Section 6)."""
+
+    answer: str
+    citations: list[ChatCitation] = Field(default_factory=list)
+    tools_used: list[str] = Field(default_factory=list)
+    model_name: str = ""
+    latency_ms: float = 0.0

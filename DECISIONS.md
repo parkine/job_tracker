@@ -43,3 +43,20 @@ This log documents key design decisions made during the 3-day rapid prototype sp
 - **Decision:** Uploading a new JD PDF to `POST /api/applications/{id}/upload-jd` atomically deletes prior `source_type='jd_pdf'` chunks for that application (preserving `'email'` chunks) before inserting the new 1-indexed chunks (`[JD Chunk #1]`, ...). Vector retrieval drops chunks with cosine similarity `< 0.25`.
 - **Trade-off:** Keeps one canonical JD per application so outdated job descriptions never pollute RAG citations; the `0.25` floor prevents low-relevance noise from reaching the chatbot while staying permissive enough for paraphrased questions.
 
+---
+
+## Phase 2B: Hybrid SQL + Vector RAG Chatbot
+
+### 9. Strictly Parameterized SQL Tool Instead of Free-Form Text-to-SQL
+- **Decision:** `query_applications_sql` accepts only typed filter arguments (`company`, `role`, `status`, `has_upcoming_deadline`, `needs_review_only`, `include_emails`, `limit`) compiled via SQLAlchemy parameterized queries and status allowlists—never executing raw LLM-generated SQL strings.
+- **Trade-off:** Less flexible than open-ended SQL generation for exotic ad-hoc aggregations, but completely eliminates SQL injection and destructive query risk (aligned with `AGENTS.md` Rule 5) while covering 100% of job-tracker analytics.
+
+### 10. Manual Gemini Tool-Calling Loop (`automatic_function_calling=disable`)
+- **Decision:** Disabled `google-genai` automatic function calling and implemented an explicit bounded tool loop (`chat_max_tool_rounds=4`) in `HybridChatAgent`.
+- **Trade-off:** Adds ~50 LOC over SDK auto-calling, but gives full visibility into `tools_used`, deterministic citation capture directly from tool payloads, token/latency aggregation across rounds for Phase 3 benchmarking, and protection against infinite tool loops.
+
+### 11. Explicit Empty-Retrieval Guardrail Against Hallucination
+- **Decision:** When `search_job_docs_vector` finds 0 chunks above threshold, the tool returns an explicit anti-hallucination `note` alongside `chat_agent_v1.txt` rules instructing the model to refuse guessing missing JD details.
+- **Trade-off:** Slightly more conservative answers on sparse JDs, but prevents fabricated technical requirements during interview prep and portfolio demos.
+
+
