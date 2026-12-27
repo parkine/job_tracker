@@ -59,4 +59,13 @@ This log documents key design decisions made during the 3-day rapid prototype sp
 - **Decision:** When `search_job_docs_vector` finds 0 chunks above threshold, the tool returns an explicit anti-hallucination `note` alongside `chat_agent_v1.txt` rules instructing the model to refuse guessing missing JD details.
 - **Trade-off:** Slightly more conservative answers on sparse JDs, but prevents fabricated technical requirements during interview prep and portfolio demos.
 
+---
+
+## Phase 3A: Global JD PDF Auto-Matching & Manual Assignment
+
+### 12. Deterministic `job_id` Fast-Path Before LLM Auto-Matching (`>= 0.85` Threshold)
+- **Decision:** `POST /api/upload-jd-auto` scans Page 1 + filename for a unique case-insensitive `job_id` match against open applications first (`confidence=1.0`, 0 LLM calls). Only when no unique `job_id` matches does it call Gemini (`jd_match_v1.txt`, `response_schema=JDMatchResult`), auto-linking only when `confidence_score >= 0.85` and `matched_application_id` is in the candidate set; otherwise chunks are persisted with `application_id = NULL` for manual dropdown assignment via `PATCH /api/documents/{filename}/assign`.
+- **Trade-off:** High `0.85` threshold favors precision over recall—slightly more PDFs go to the unassigned queue, but avoids silently attaching a JD to the wrong company/role and poisoning RAG answers.
+
+
 
