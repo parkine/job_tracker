@@ -136,6 +136,32 @@ class EmailSummary(BaseModel):
     needs_review: bool
 
 
+class EmailDetailResponse(BaseModel):
+    """Full email view with linked application context for GET /api/emails."""
+
+    id: int
+    gmail_id: str
+    subject: str
+    sender: Optional[str] = None
+    received_at: datetime
+    category: EmailCategory
+    confidence_score: float
+    needs_review: bool
+    body_preview: str
+    application_id: Optional[int] = None
+    application_company: Optional[str] = None
+    application_role: Optional[str] = None
+    application_status: Optional[ApplicationStatus] = None
+
+
+class EmailUpdateRequest(BaseModel):
+    """Reassign an email to another application and/or correct its category/review flag."""
+
+    application_id: Optional[int] = Field(None, ge=1)
+    category: Optional[EmailCategory] = None
+    mark_reviewed: Optional[bool] = None
+
+
 class ApplicationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
