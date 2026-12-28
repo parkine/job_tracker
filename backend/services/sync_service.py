@@ -30,6 +30,7 @@ _STATUS_RANK: dict[str, int] = {
     "Interview": 3,
     "Offer": 4,
     "Rejected": 5,
+    "Declined": 6,
 }
 
 

@@ -13,6 +13,7 @@ const ALL_STATUSES: ApplicationStatus[] = [
   "Interview",
   "Offer",
   "Rejected",
+  "Declined",
   "Needs Review",
 ];
 

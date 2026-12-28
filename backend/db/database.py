@@ -34,6 +34,26 @@ def init_db(target_engine=None) -> None:
 
     Base.metadata.create_all(bind=active_engine)
 
+    # Idempotent schema upgrade for existing PostgreSQL volumes (e.g., adding 'Declined' status).
+    if active_engine.dialect.name == "postgresql":
+        with active_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "ALTER TABLE applications DROP CONSTRAINT IF EXISTS applications_status_check"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE applications DROP CONSTRAINT IF EXISTS ck_applications_status"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE applications ADD CONSTRAINT applications_status_check "
+                    "CHECK (status IN ('Applied', 'Assessment', 'Interview', 'Rejected', 'Declined', 'Offer', 'Needs Review'))"
+                )
+            )
+
 
 def get_db() -> Generator[Session, None, None]:
     """FastAPI dependency yielding a transactional database session."""

@@ -7,6 +7,7 @@ export type ApplicationStatus =
   | "Assessment"
   | "Interview"
   | "Rejected"
+  | "Declined"
   | "Offer"
   | "Needs Review";
 

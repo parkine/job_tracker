@@ -26,6 +26,7 @@ _ALLOWED_STATUSES = {
     "Assessment",
     "Interview",
     "Rejected",
+    "Declined",
     "Offer",
     "Needs Review",
 }
@@ -279,7 +280,7 @@ def _build_tool_declarations() -> list[types.Tool]:
                 "status": types.Schema(
                     type=types.Type.STRING,
                     description=(
-                        "Optional status filter: Applied, Assessment, Interview, Rejected, Offer, or Needs Review."
+                        "Optional status filter: Applied, Assessment, Interview, Rejected, Declined, Offer, or Needs Review."
                     ),
                 ),
                 "has_upcoming_deadline": types.Schema(

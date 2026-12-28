@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS applications (
     company VARCHAR(255) NOT NULL,
     role VARCHAR(255) NOT NULL,
     job_id VARCHAR(100),
-    status VARCHAR(50) NOT NULL CHECK (status IN ('Applied', 'Assessment', 'Interview', 'Rejected', 'Offer', 'Needs Review')),
+    status VARCHAR(50) NOT NULL CHECK (status IN ('Applied', 'Assessment', 'Interview', 'Rejected', 'Declined', 'Offer', 'Needs Review')),
     salary_min INTEGER, -- Annualized base salary; NULL if none
     salary_max INTEGER, -- Same as salary_min if single number
     salary_source VARCHAR(50) NOT NULL DEFAULT 'None' CHECK (salary_source IN ('Company', 'User Expected', 'None')),
