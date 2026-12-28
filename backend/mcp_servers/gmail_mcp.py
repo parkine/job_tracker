@@ -121,15 +121,17 @@ def _parse_received_at(headers: dict[str, str], internal_date_ms: str | None) ->
 
 
 _MAX_LIST_IDS = 2000
+_EXCLUDED_MESSAGE_LABELS = frozenset({"SENT", "DRAFT", "TRASH", "SPAM"})
+_BATCH_CHUNK_SIZE = 50
 
 
-def _collect_message_ids(service: Any, query: str) -> list[str]:
-    """Paginate through Gmail messages.list via nextPageToken up to _MAX_LIST_IDS."""
-    all_ids: list[str] = []
+def _collect_thread_ids(service: Any, query: str) -> list[str]:
+    """Paginate through Gmail threads.list via nextPageToken up to _MAX_LIST_IDS."""
+    thread_ids: list[str] = []
     page_token: str | None = None
 
-    while len(all_ids) < _MAX_LIST_IDS:
-        page_limit = min(100, _MAX_LIST_IDS - len(all_ids))
+    while len(thread_ids) < _MAX_LIST_IDS:
+        page_limit = min(100, _MAX_LIST_IDS - len(thread_ids))
         params: dict[str, Any] = {
             "userId": "me",
             "q": query,
@@ -138,16 +140,105 @@ def _collect_message_ids(service: Any, query: str) -> list[str]:
         if page_token:
             params["pageToken"] = page_token
 
-        response = service.users().messages().list(**params).execute()
-        refs = response.get("messages", []) or []
+        response = service.users().threads().list(**params).execute()
+        refs = response.get("threads", []) or []
         for ref in refs:
-            msg_id = ref.get("id")
-            if msg_id:
-                all_ids.append(str(msg_id))
+            tid = ref.get("id")
+            if tid:
+                thread_ids.append(str(tid))
 
         page_token = response.get("nextPageToken")
         if not page_token or not refs:
             break
+
+    return thread_ids
+
+
+def _collect_message_ids(service: Any, query: str) -> list[str]:
+    """Expand all Gmail threads matching query into individual incoming message IDs.
+
+    Gmail attaches user labels per-message rather than always propagating them to
+    subsequent messages stacked in the same conversation thread. Expanding via
+    threads.list -> threads.get ensures every incoming message inside a labeled
+    thread is discovered while skipping SENT/DRAFT/TRASH/SPAM messages.
+    """
+    users = service.users()
+    if not hasattr(users, "threads"):
+        # Fallback for minimal test doubles exposing only messages().list().
+        all_ids: list[str] = []
+        page_token: str | None = None
+        while len(all_ids) < _MAX_LIST_IDS:
+            page_limit = min(100, _MAX_LIST_IDS - len(all_ids))
+            params: dict[str, Any] = {"userId": "me", "q": query, "maxResults": page_limit}
+            if page_token:
+                params["pageToken"] = page_token
+            response = users.messages().list(**params).execute()
+            refs = response.get("messages", []) or []
+            for ref in refs:
+                if ref.get("id"):
+                    all_ids.append(str(ref["id"]))
+            page_token = response.get("nextPageToken")
+            if not page_token or not refs:
+                break
+        return all_ids
+
+    thread_ids = _collect_thread_ids(service, query)
+    if not thread_ids:
+        return []
+
+    thread_messages: dict[str, list[dict[str, Any]]] = {}
+
+    if hasattr(service, "new_batch_http_request"):
+        for start in range(0, len(thread_ids), _BATCH_CHUNK_SIZE):
+            chunk = thread_ids[start : start + _BATCH_CHUNK_SIZE]
+
+            def _make_cb(tid: str):
+                def _cb(_req_id: str, resp: dict[str, Any] | None, err: Exception | None) -> None:
+                    if err is None and resp:
+                        thread_messages[tid] = resp.get("messages", []) or []
+
+                return _cb
+
+            batch = service.new_batch_http_request()
+            for tid in chunk:
+                batch.add(
+                    users.threads().get(
+                        userId="me",
+                        id=tid,
+                        format="minimal",
+                        fields="messages(id,labelIds)",
+                    ),
+                    callback=_make_cb(tid),
+                )
+            batch.execute()
+    else:
+        for tid in thread_ids:
+            resp = (
+                users.threads()
+                .get(
+                    userId="me",
+                    id=tid,
+                    format="minimal",
+                    fields="messages(id,labelIds)",
+                )
+                .execute()
+            )
+            thread_messages[tid] = resp.get("messages", []) or []
+
+    all_ids: list[str] = []
+    seen: set[str] = set()
+    for tid in thread_ids:
+        for msg in thread_messages.get(tid, []):
+            msg_id = str(msg.get("id") or "")
+            if not msg_id or msg_id in seen:
+                continue
+            labels = set(msg.get("labelIds") or [])
+            if labels & _EXCLUDED_MESSAGE_LABELS:
+                continue
+            seen.add(msg_id)
+            all_ids.append(msg_id)
+            if len(all_ids) >= _MAX_LIST_IDS:
+                return all_ids
 
     return all_ids
 
