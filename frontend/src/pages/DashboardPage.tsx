@@ -1,4 +1,5 @@
 import { CheckCircle2, XCircle } from "lucide-react";
+import { AddApplicationModal } from "../components/AddApplicationModal";
 import { ApplicationsTable } from "../components/ApplicationsTable";
 import { ChatPanel } from "../components/ChatPanel";
 import { EditApplicationModal } from "../components/EditApplicationModal";
@@ -21,6 +22,8 @@ export function DashboardPage() {
     autoUploading,
     editingApp,
     setEditingApp,
+    createModalOpen,
+    setCreateModalOpen,
     notice,
     dismissNotice,
     needsReviewCount,
@@ -30,6 +33,7 @@ export function DashboardPage() {
     handleGlobalAutoUpload,
     handleRowUploadJd,
     handleAssignUnassigned,
+    handleCreateApplication,
     handleSaveApplication,
     handleMergeApplication,
   } = useJobTracker();
@@ -39,6 +43,7 @@ export function DashboardPage() {
       <HeaderBar
         syncing={syncing}
         autoUploading={autoUploading}
+        onAddApplication={() => setCreateModalOpen(true)}
         onSyncEmails={handleSyncEmails}
         onAutoUploadJd={handleGlobalAutoUpload}
       />
@@ -104,6 +109,13 @@ export function DashboardPage() {
           </div>
         </div>
       </main>
+
+      {createModalOpen && (
+        <AddApplicationModal
+          onClose={() => setCreateModalOpen(false)}
+          onCreate={handleCreateApplication}
+        />
+      )}
 
       {editingApp && (
         <EditApplicationModal

@@ -1,5 +1,6 @@
 import type {
   Application,
+  ApplicationCreate,
   ApplicationUpdate,
   AutoJDUploadResponse,
   ChatRequest,
@@ -51,6 +52,15 @@ export async function syncEmails(maxResults = 25): Promise<SyncEmailsResponse> {
     body: JSON.stringify({ max_results: maxResults }),
   });
   return handleResponse<SyncEmailsResponse>(res);
+}
+
+export async function createApplication(payload: ApplicationCreate): Promise<Application> {
+  const res = await fetch(`${API_BASE}/api/applications`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<Application>(res);
 }
 
 export async function updateApplication(

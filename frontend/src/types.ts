@@ -46,6 +46,20 @@ export interface Application {
   emails: EmailSummary[];
 }
 
+export interface ApplicationCreate {
+  company: string;
+  role: string;
+  job_id?: string | null;
+  status?: ApplicationStatus;
+  salary_min?: number | null;
+  salary_max?: number | null;
+  salary_source?: SalarySource;
+  applied_date?: string | null;
+  assessment_deadline?: string | null;
+  portal_url?: string | null;
+  location?: string | null;
+}
+
 export interface ApplicationUpdate {
   company?: string;
   role?: string;

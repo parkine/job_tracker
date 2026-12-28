@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
-import { Briefcase, FileUp, RefreshCw } from "lucide-react";
+import { Briefcase, FileUp, Plus, RefreshCw } from "lucide-react";
 
 interface HeaderBarProps {
   syncing: boolean;
   autoUploading: boolean;
+  onAddApplication: () => void;
   onSyncEmails: (maxResults: number) => Promise<void>;
   onAutoUploadJd: (file: File) => Promise<void>;
 }
@@ -11,6 +12,7 @@ interface HeaderBarProps {
 export function HeaderBar({
   syncing,
   autoUploading,
+  onAddApplication,
   onSyncEmails,
   onAutoUploadJd,
 }: HeaderBarProps) {
@@ -50,6 +52,15 @@ export function HeaderBar({
             className="hidden"
             onChange={handleFileChange}
           />
+          <button
+            type="button"
+            onClick={onAddApplication}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
+          >
+            <Plus className="h-4 w-4" />
+            Add Job
+          </button>
+
           <button
             type="button"
             disabled={autoUploading}
