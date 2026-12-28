@@ -5,13 +5,19 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from backend.db.database import get_db
-from backend.models.db_models import Application, Email
-from backend.models.schemas import ApplicationResponse, ApplicationUpdate, EmailSummary
+from backend.models.db_models import Application, DocumentChunk, Email
+from backend.models.schemas import (
+    ApplicationMergeRequest,
+    ApplicationResponse,
+    ApplicationUpdate,
+    EmailSummary,
+)
+from backend.services.sync_service import _STATUS_RANK
 
 router = APIRouter(prefix="/api/applications", tags=["applications"])
 
@@ -123,8 +129,122 @@ def update_application(
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="An application with that (company, role) already exists.",
+            detail=(
+                "An application with that (company, role) already exists. "
+                "Use 'Merge into another application' below to combine them."
+            ),
         ) from exc
 
     db.refresh(app)
     return _to_application_response(app)
+
+
+@router.post("/{source_id}/merge", response_model=ApplicationResponse)
+def merge_applications(
+    source_id: int,
+    payload: ApplicationMergeRequest,
+    db: Session = Depends(get_db),
+) -> ApplicationResponse:
+    """Merge a duplicate source application into target_application_id and delete source."""
+    target_id = payload.target_application_id
+    if source_id == target_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot merge an application into itself.",
+        )
+
+    source = db.scalar(
+        select(Application)
+        .options(selectinload(Application.emails))
+        .where(Application.id == source_id)
+    )
+    if source is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Source application {source_id} not found.",
+        )
+
+    target = db.scalar(
+        select(Application)
+        .options(selectinload(Application.emails))
+        .where(Application.id == target_id)
+    )
+    if target is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Target application {target_id} not found.",
+        )
+
+    # 1. Reassign all emails from source -> target.
+    db.execute(
+        update(Email)
+        .where(Email.application_id == source_id)
+        .values(application_id=target_id)
+    )
+
+    # 2. Reassign email chunks; transfer jd_pdf chunks only if target does not already have a JD.
+    db.execute(
+        update(DocumentChunk)
+        .where(
+            DocumentChunk.application_id == source_id,
+            DocumentChunk.source_type == "email",
+        )
+        .values(application_id=target_id)
+    )
+    if not target.jd_filename and source.jd_filename:
+        db.execute(
+            update(DocumentChunk)
+            .where(
+                DocumentChunk.application_id == source_id,
+                DocumentChunk.source_type == "jd_pdf",
+            )
+            .values(application_id=target_id)
+        )
+        target.jd_filename = source.jd_filename
+    else:
+        db.execute(
+            delete(DocumentChunk).where(
+                DocumentChunk.application_id == source_id,
+                DocumentChunk.source_type == "jd_pdf",
+            )
+        )
+
+    # 3. Combine metadata onto target (preserving target's company & role).
+    if _STATUS_RANK.get(source.status, 0) > _STATUS_RANK.get(target.status, 0):
+        target.status = source.status
+
+    if source.applied_date is not None:
+        if target.applied_date is None or source.applied_date < target.applied_date:
+            target.applied_date = source.applied_date
+
+    if target.assessment_deadline is None and source.assessment_deadline is not None:
+        target.assessment_deadline = source.assessment_deadline
+    if not target.job_id and source.job_id:
+        target.job_id = source.job_id
+    if not target.portal_url and source.portal_url:
+        target.portal_url = source.portal_url
+    if not target.location and source.location:
+        target.location = source.location
+
+    if source.salary_min is not None:
+        if target.salary_min is None or (
+            target.salary_source != "Company" and source.salary_source == "Company"
+        ):
+            target.salary_min = source.salary_min
+            target.salary_max = source.salary_max
+            target.salary_source = source.salary_source
+
+    target.last_updated = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    # 4. Delete now-empty source application row (use SQL DELETE to avoid ORM cascade deleting moved rows).
+    db.execute(delete(Application).where(Application.id == source_id))
+    db.commit()
+
+    db.expire_all()
+    merged = db.scalar(
+        select(Application)
+        .options(selectinload(Application.emails))
+        .where(Application.id == target_id)
+    )
+    assert merged is not None
+    return _to_application_response(merged)
