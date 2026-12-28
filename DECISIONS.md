@@ -99,6 +99,13 @@ This log documents key design decisions made during the 3-day rapid prototype sp
 - **Decision:** Instead of sending entire multi-page JD PDFs (high token/latency cost) or relying on brittle `$`-only regex, `extract_compensation_snippets` scans every page/chunk for compensation anchors with numeric values and appends compact merged ~300-char context windows (capped at 1,200 chars) to the existing single `extract_jd_metadata` Gemini call. Hourly rates are preserved as raw integers (e.g., `$35–$45`), matching how the dashboard formats `< 1000` values directly without `k` suffix.
 - **Trade-off:** Captures last-page pay-transparency sections across direct upload, auto-match, and manual assignment with zero extra LLM calls and ~10% of full-PDF token cost while avoiding false positives from stipends, bonuses, or company revenue figures.
 
+### 19. Partial Unique Indexes, Stacked Thread Expansion & Company-Name Normalization
+- **Decision:**
+  1. Replaced `UNIQUE(company, role)` on `applications` with two partial unique indexes (`(company, role) WHERE job_id IS NULL` and `(company, role, job_id) WHERE job_id IS NOT NULL`, migrated idempotently on Postgres startup) so distinct requisitions with the same title create separate rows while ID-less emails stay grouped.
+  2. Switched `gmail_mcp.py` from `messages.list` to `threads.list` + batched `threads.get(format="minimal")` (skipping `SENT`/`DRAFT`/`TRASH`/`SPAM`) so unlabeled follow-up messages stacked inside a `label:job` Gmail conversation thread are always discovered.
+  3. Added deterministic `_companies_match` normalization in `sync_service.py` (stripping apostrophes, punctuation, legal suffixes like `Inc.`/`LLC`, and matching specific whole-token prefixes like `"Navy Federal"` → `"Navy Federal Credit Union"`).
+- **Trade-off:** Eliminates missed stacked replies, duplicate company variants (`"Papa John's"` vs `"Papa Johns"`), and collapsed multi-requisition postings while keeping matching fast, deterministic, and zero-LLM-cost.
+
 
 
 

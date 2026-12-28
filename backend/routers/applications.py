@@ -133,7 +133,7 @@ def create_application(
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="An application with that (company, role) already exists.",
+            detail="An application with that (company, role, job_id) already exists.",
         ) from exc
 
     created = db.scalar(
@@ -184,7 +184,7 @@ def update_application(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                "An application with that (company, role) already exists. "
+                "An application with that (company, role, job_id) already exists. "
                 "Use 'Merge into another application' below to combine them."
             ),
         ) from exc

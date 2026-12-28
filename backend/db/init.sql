@@ -15,9 +15,13 @@ CREATE TABLE IF NOT EXISTS applications (
     portal_url VARCHAR(500),
     location VARCHAR(255),
     memo TEXT,
-    last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(company, role)
+    last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_applications_company_role_no_job_id
+    ON applications (company, role) WHERE job_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_applications_company_role_with_job_id
+    ON applications (company, role, job_id) WHERE job_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS emails (
     id SERIAL PRIMARY KEY,

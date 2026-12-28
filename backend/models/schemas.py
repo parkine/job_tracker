@@ -58,6 +58,14 @@ class EmailExtraction(BaseModel):
         description="Concise workplace location or work mode if stated, e.g. 'Seattle, WA (Hybrid)' or 'Remote (US)'",
     )
 
+    @field_validator("job_id", mode="before")
+    @classmethod
+    def normalize_extraction_job_id(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = " ".join(str(value).strip().split())
+        return cleaned[:100] if cleaned else None
+
     @field_validator("portal_url", mode="before")
     @classmethod
     def sanitize_portal_url(cls, value: Optional[str]) -> Optional[str]:
@@ -334,6 +342,14 @@ class ApplicationUpdate(BaseModel):
         None,
         description="When true, clears needs_review on associated emails after human confirmation",
     )
+
+    @field_validator("job_id", mode="before")
+    @classmethod
+    def normalize_update_job_id(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = " ".join(str(value).strip().split())
+        return cleaned[:100] if cleaned else None
 
     @field_validator("location", mode="before")
     @classmethod
