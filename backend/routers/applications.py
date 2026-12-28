@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 from backend.db.database import get_db
 from backend.models.db_models import Application, DocumentChunk, Email
 from backend.models.schemas import (
+    ApplicationCreate,
     ApplicationMergeRequest,
     ApplicationResponse,
     ApplicationUpdate,
@@ -89,6 +90,56 @@ def list_applications(
 
     apps = sorted(db.scalars(stmt).all(), key=_application_sort_key, reverse=True)
     return [_to_application_response(app) for app in apps]
+
+
+@router.post("", response_model=ApplicationResponse, status_code=status.HTTP_201_CREATED)
+def create_application(
+    payload: ApplicationCreate,
+    db: Session = Depends(get_db),
+) -> ApplicationResponse:
+    """Manually create a job application row when email ingestion did not capture it."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    applied_dt = payload.applied_date
+    if applied_dt is not None and applied_dt.tzinfo is not None:
+        applied_dt = applied_dt.astimezone(timezone.utc).replace(tzinfo=None)
+    if applied_dt is None:
+        applied_dt = now
+
+    deadline_dt = payload.assessment_deadline
+    if deadline_dt is not None and deadline_dt.tzinfo is not None:
+        deadline_dt = deadline_dt.astimezone(timezone.utc).replace(tzinfo=None)
+
+    app = Application(
+        company=payload.company,
+        role=payload.role,
+        job_id=payload.job_id,
+        status=payload.status,
+        salary_min=payload.salary_min,
+        salary_max=payload.salary_max,
+        salary_source=payload.salary_source,
+        applied_date=applied_dt,
+        assessment_deadline=deadline_dt,
+        portal_url=payload.portal_url,
+        location=payload.location,
+        last_updated=now,
+    )
+    db.add(app)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An application with that (company, role) already exists.",
+        ) from exc
+
+    created = db.scalar(
+        select(Application)
+        .options(selectinload(Application.emails))
+        .where(Application.id == app.id)
+    )
+    assert created is not None
+    return _to_application_response(created)
 
 
 @router.patch("/{application_id}", response_model=ApplicationResponse)

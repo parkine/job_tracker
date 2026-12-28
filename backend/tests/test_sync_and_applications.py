@@ -367,6 +367,52 @@ def test_merge_duplicate_applications_combines_emails_dates_and_deletes_source(
         assert len(remaining_emails) == 2
 
 
+def test_manual_create_application_endpoint(test_client_and_session):
+    client, _ = test_client_and_session
+
+    create_resp = client.post(
+        "/api/applications",
+        json={
+            "company": "Summit AI",
+            "role": "Applied AI Engineer",
+            "status": "Applied",
+            "job_id": "SUM-101",
+            "location": "Remote (US)",
+            "portal_url": "https://careers.summit-ai.example.com/status",
+            "salary_min": 150000,
+            "salary_source": "Company",
+            "applied_date": "2026-12-27T12:00:00",
+        },
+    )
+    assert create_resp.status_code == 201
+    created = create_resp.json()
+    assert created["company"] == "Summit AI"
+    assert created["role"] == "Applied AI Engineer"
+    assert created["salary_min"] == 150000
+    assert created["salary_max"] == 150000
+    assert created["location"] == "Remote (US)"
+    assert created["portal_url"] == "https://careers.summit-ai.example.com/status"
+
+    # Duplicate (company, role) returns 409 Conflict
+    dup_resp = client.post(
+        "/api/applications",
+        json={"company": "Summit AI", "role": "Applied AI Engineer"},
+    )
+    assert dup_resp.status_code == 409
+
+    # Invalid URL scheme returns 422
+    bad_url = client.post(
+        "/api/applications",
+        json={"company": "Other Co", "role": "ML Eng", "portal_url": "javascript:alert(1)"},
+    )
+    assert bad_url.status_code == 422
+
+    # Missing, null, or whitespace-only company/role returns 422
+    assert client.post("/api/applications", json={"company": "   ", "role": "ML Eng"}).status_code == 422
+    assert client.post("/api/applications", json={"company": None, "role": "ML Eng"}).status_code == 422
+    assert client.post("/api/applications", json={"company": "Other Co", "role": "  "}).status_code == 422
+
+
 def test_gmail_mcp_paginates_next_page_token_and_skips_synced_ids(monkeypatch):
     import json
     from backend.mcp_servers import gmail_mcp
