@@ -60,6 +60,7 @@ CREATE TABLE applications (
     assessment_deadline TIMESTAMP,
     jd_filename VARCHAR(255),
     portal_url VARCHAR(500),
+    location VARCHAR(255),
     last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(company, role)
 );
@@ -106,6 +107,7 @@ class EmailExtraction(BaseModel):
     salary_max: Optional[int] = Field(None, description="Maximum annual salary as integer; same as salary_min if a single number")
     salary_source: Literal["Company", "User Expected", "None"] = Field("None", description="'Company' if listed by employer, 'User Expected' if candidate stated it, else 'None'")
     portal_url: Optional[str] = Field(None, description="Candidate portal or application status URL if explicitly provided in the email")
+    location: Optional[str] = Field(None, description="Workplace location or work mode if stated, e.g. 'Seattle, WA (Hybrid)' or 'Remote (US)'")
 
 class JDMatchResult(BaseModel):
     matched_application_id: Optional[int] = Field(None, description="ID of matching application, or null if no confident match")

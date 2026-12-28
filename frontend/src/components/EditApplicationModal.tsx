@@ -42,6 +42,7 @@ export function EditApplicationModal({
   );
   const [salarySource, setSalarySource] = useState<SalarySource>(application.salary_source);
   const [portalUrl, setPortalUrl] = useState(application.portal_url ?? "");
+  const [location, setLocation] = useState(application.location ?? "");
   const [markReviewed, setMarkReviewed] = useState(application.needs_review);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +64,7 @@ export function EditApplicationModal({
         salary_max: Number.isFinite(parsedMax) ? parsedMax : null,
         salary_source: salarySource,
         portal_url: portalUrl.trim() || null,
+        location: location.trim() || null,
         mark_reviewed: markReviewed,
       };
       await onSave(application.id, payload);
@@ -153,6 +155,19 @@ export function EditApplicationModal({
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">
+              Workplace Location (auto-extracted from JD or manual)
+            </label>
+            <input
+              type="text"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="e.g. Seattle, WA (Hybrid) or Remote (US)"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            />
           </div>
 
           <div>

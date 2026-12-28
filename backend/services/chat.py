@@ -47,6 +47,7 @@ def query_applications_sql(
     *,
     company: str | None = None,
     role: str | None = None,
+    location: str | None = None,
     status: str | None = None,
     has_upcoming_deadline: bool | None = None,
     needs_review_only: bool | None = None,
@@ -70,6 +71,9 @@ def query_applications_sql(
 
     if role and role.strip():
         stmt = stmt.where(Application.role.ilike(f"%{role.strip()}%"))
+
+    if location and location.strip():
+        stmt = stmt.where(Application.location.ilike(f"%{location.strip()}%"))
 
     if status and status.strip():
         normalized_status = status.strip()
@@ -182,6 +186,7 @@ def query_applications_sql(
                 ),
                 "jd_filename": app.jd_filename,
                 "portal_url": app.portal_url,
+                "location": app.location,
                 "needs_review": (app.status == "Needs Review" or has_flagged_email),
                 "citation": app_citation_label,
                 "emails": email_entries,
@@ -276,6 +281,10 @@ def _build_tool_declarations() -> list[types.Tool]:
                 "role": types.Schema(
                     type=types.Type.STRING,
                     description="Optional job role/title substring filter (case-insensitive).",
+                ),
+                "location": types.Schema(
+                    type=types.Type.STRING,
+                    description="Optional workplace location substring filter (e.g. 'Remote', 'Seattle', 'Hybrid').",
                 ),
                 "status": types.Schema(
                     type=types.Type.STRING,
@@ -425,6 +434,7 @@ class HybridChatAgent:
                 db=db,
                 company=tool_args.get("company"),
                 role=tool_args.get("role"),
+                location=tool_args.get("location"),
                 status=tool_args.get("status"),
                 has_upcoming_deadline=tool_args.get("has_upcoming_deadline"),
                 needs_review_only=tool_args.get("needs_review_only"),

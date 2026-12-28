@@ -264,16 +264,20 @@ def test_list_filter_and_human_in_the_loop_patch(test_client_and_session):
     assert after_review.status_code == 200
     assert after_review.json() == []
 
-    # Manual Declined status override and filter
+    # Manual Declined status override + manual workplace location + search by location
     declined_resp = client.patch(
         f"/api/applications/{flagged_id}",
-        json={"status": "Declined"},
+        json={"status": "Declined", "location": "Remote (US)"},
     )
     assert declined_resp.status_code == 200
     assert declined_resp.json()["status"] == "Declined"
+    assert declined_resp.json()["location"] == "Remote (US)"
     declined_list = client.get("/api/applications", params={"status": "Declined"}).json()
     assert len(declined_list) == 1
     assert declined_list[0]["id"] == flagged_id
+    loc_search = client.get("/api/applications", params={"search": "Remote"}).json()
+    assert len(loc_search) == 1
+    assert loc_search[0]["id"] == flagged_id
 
 
 def test_gmail_mcp_paginates_next_page_token_and_skips_synced_ids(monkeypatch):

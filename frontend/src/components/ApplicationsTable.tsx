@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ExternalLink,
   FileCheck2,
+  MapPin,
   Pencil,
   Search,
   Upload,
@@ -155,7 +156,7 @@ export function ApplicationsTable({
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search company, role, or job ID..."
+              placeholder="Search company, role, location, or job ID..."
               className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
             />
           </div>
@@ -251,6 +252,12 @@ export function ApplicationsTable({
                             )}
                           </div>
                           <div className="text-xs text-slate-600">{app.role}</div>
+                          {app.location && (
+                            <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-slate-500">
+                              <MapPin className="h-3 w-3 shrink-0 text-slate-400" />
+                              <span>{app.location}</span>
+                            </div>
+                          )}
                           <div className="mt-0.5 space-y-0.5 text-[11px] text-slate-400">
                             {app.job_id && <div>ID: {app.job_id}</div>}
                             <div>

@@ -22,6 +22,7 @@ from backend.models.db_models import Application, DocumentChunk
 from backend.models.schemas import (
     AutoJDUploadResponse,
     DocumentAssignResponse,
+    JDLocationExtraction,
     JDMatchResult,
     JDUploadResponse,
     RetrievedChunk,
@@ -35,6 +36,59 @@ _CHARS_PER_TOKEN = 4
 _SEPARATORS = ("\n\n", "\n", ". ", " ", "")
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
+_LOCATION_LINE_RE = re.compile(
+    r"(?:^|\n)\s*(?:work(?:place)?\s+location|office\s+location|job\s+location|location)\s*[:\-]\s*([^\n;|]{2,120})",
+    re.IGNORECASE,
+)
+
+
+def extract_location_heuristic(text: str) -> str | None:
+    """Fast deterministic extraction for explicit 'Location: ...' header lines on JD Page 1."""
+    if not text:
+        return None
+    match = _LOCATION_LINE_RE.search(text[:3000])
+    if not match:
+        return None
+    cleaned = " ".join(match.group(1).strip().strip(".,").split())
+    return cleaned[:255] if cleaned else None
+
+
+def extract_location_from_jd(
+    page1_text: str,
+    settings: Settings | None = None,
+    use_llm_fallback: bool = True,
+) -> str | None:
+    """Extract workplace location from JD Page 1 via fast header regex, with optional Gemini fallback."""
+    heuristic = extract_location_heuristic(page1_text)
+    if heuristic:
+        return heuristic
+
+    cfg = settings or get_settings()
+    if not use_llm_fallback or not cfg.gemini_api_key:
+        return None
+
+    try:
+        system_prompt = load_prompt(cfg.jd_location_prompt_version, cfg.prompts_dir)
+        client = genai.Client(api_key=cfg.gemini_api_key)
+        response = client.models.generate_content(
+            model=cfg.gemini_primary_model,
+            contents=f"JOB DESCRIPTION EXCERPT:\n{page1_text[:3000]}",
+            config=types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                temperature=0.0,
+                response_mime_type="application/json",
+                response_schema=JDLocationExtraction,
+            ),
+        )
+        parsed = getattr(response, "parsed", None)
+        if isinstance(parsed, JDLocationExtraction):
+            return parsed.location
+        raw_json = getattr(response, "text", None)
+        if raw_json:
+            return JDLocationExtraction.model_validate_json(raw_json).location
+    except Exception as exc:
+        logger.warning("JD location LLM extraction skipped due to %s: %s", type(exc).__name__, exc)
+    return None
 
 
 class EmbeddingProvider(Protocol):
@@ -409,6 +463,7 @@ def ingest_jd_pdf_auto(
     match_method: Literal["exact_job_id", "llm_match", "none"] = "none"
     confidence_score = 0.0
     reasoning = "No tracked applications exist yet; saved as unassigned for manual linking."
+    extracted_location: str | None = None
 
     if candidates:
         exact_match = _find_exact_job_id_match(candidates, safe_name, page1_text)
@@ -426,12 +481,20 @@ def ingest_jd_pdf_auto(
             match_method = "llm_match"
             confidence_score = llm_result.confidence_score
             reasoning = llm_result.reasoning
+            extracted_location = llm_result.location
             if (
                 llm_result.matched_application_id is not None
                 and llm_result.matched_application_id in candidate_by_id
                 and llm_result.confidence_score >= cfg.jd_match_confidence_threshold
             ):
                 matched_app = candidate_by_id[llm_result.matched_application_id]
+
+    if not extracted_location:
+        extracted_location = extract_location_from_jd(
+            page1_text,
+            settings=cfg,
+            use_llm_fallback=isinstance(active_embedder, GeminiEmbedder),
+        )
 
     if matched_app is not None:
         # Auto-linked: replace prior jd_pdf chunks for this application.
@@ -453,15 +516,18 @@ def ingest_jd_pdf_auto(
                 )
             )
         matched_app.jd_filename = safe_name
+        if extracted_location:
+            matched_app.location = extracted_location
         matched_app.last_updated = _utcnow()
         db.commit()
 
         logger.info(
-            "Auto-linked JD PDF filename=%s application_id=%d method=%s confidence=%.2f",
+            "Auto-linked JD PDF filename=%s application_id=%d method=%s confidence=%.2f location=%r",
             safe_name,
             matched_app.id,
             match_method,
             confidence_score,
+            extracted_location,
         )
         return AutoJDUploadResponse(
             status="auto_linked",
@@ -475,6 +541,7 @@ def ingest_jd_pdf_auto(
             embedding_dimensions=cfg.rag_embedding_dims,
             confidence_score=confidence_score,
             reasoning=reasoning,
+            extracted_location=extracted_location,
             preview=chunks[0][:240],
         )
 
@@ -518,6 +585,7 @@ def ingest_jd_pdf_auto(
         embedding_dimensions=cfg.rag_embedding_dims,
         confidence_score=confidence_score,
         reasoning=reasoning,
+        extracted_location=extracted_location,
         preview=chunks[0][:240],
     )
 
@@ -587,6 +655,11 @@ def assign_document_to_application(
         .values(application_id=application_id)
     )
     app.jd_filename = safe_name
+    if not app.location and unassigned_chunks:
+        first_chunk = min(unassigned_chunks, key=lambda c: c.chunk_index)
+        extracted_loc = extract_location_heuristic(first_chunk.content)
+        if extracted_loc:
+            app.location = extracted_loc
     app.last_updated = _utcnow()
     db.commit()
 
@@ -642,7 +715,9 @@ def ingest_jd_pdf(
         raise LookupError(f"Application {application_id} not found.")
 
     safe_name = sanitize_filename(filename)
-    full_text, page_count = extract_pdf_text(pdf_bytes)
+    page_texts, page_count = extract_pdf_pages(pdf_bytes)
+    page1_text = page_texts[0]
+    full_text = "\n\n".join(page_texts).strip()
     chunks = recursive_chunk_text(
         full_text,
         chunk_tokens=cfg.rag_chunk_tokens,
@@ -660,6 +735,12 @@ def ingest_jd_pdf(
             raise ValueError(
                 f"Invalid embedding dimensionality: expected {cfg.rag_embedding_dims}, got {len(vec)}."
             )
+
+    extracted_location = extract_location_from_jd(
+        page1_text,
+        settings=cfg,
+        use_llm_fallback=isinstance(active_embedder, GeminiEmbedder),
+    )
 
     # Replace prior JD PDF chunks for this application (preserving email chunks).
     db.execute(
@@ -682,15 +763,18 @@ def ingest_jd_pdf(
         )
 
     app.jd_filename = safe_name
+    if extracted_location:
+        app.location = extracted_location
     app.last_updated = _utcnow()
     db.commit()
 
     logger.info(
-        "Ingested JD PDF application_id=%d filename=%s pages=%d chunks=%d",
+        "Ingested JD PDF application_id=%d filename=%s pages=%d chunks=%d location=%r",
         application_id,
         safe_name,
         page_count,
         len(chunks),
+        extracted_location,
     )
 
     return JDUploadResponse(
@@ -701,6 +785,7 @@ def ingest_jd_pdf(
         page_count=page_count,
         chunk_count=len(chunks),
         embedding_dimensions=cfg.rag_embedding_dims,
+        extracted_location=extracted_location,
         preview=chunks[0][:240],
     )
 

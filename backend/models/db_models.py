@@ -71,6 +71,7 @@ class Application(Base):
     assessment_deadline: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     jd_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     portal_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    location: Mapped[str | None] = mapped_column(String(255), nullable=True)
     last_updated: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
     emails: Mapped[list[Email]] = relationship(

@@ -39,6 +39,7 @@ export interface Application {
   assessment_deadline: string | null;
   jd_filename: string | null;
   portal_url: string | null;
+  location: string | null;
   last_updated: string;
   needs_review: boolean;
   email_count: number;
@@ -56,6 +57,7 @@ export interface ApplicationUpdate {
   applied_date?: string | null;
   assessment_deadline?: string | null;
   portal_url?: string | null;
+  location?: string | null;
   mark_reviewed?: boolean;
 }
 
@@ -90,6 +92,7 @@ export interface JDUploadResponse {
   page_count: number;
   chunk_count: number;
   embedding_dimensions: number;
+  extracted_location?: string | null;
   preview: string;
 }
 
@@ -105,6 +108,7 @@ export interface AutoJDUploadResponse {
   embedding_dimensions: number;
   confidence_score: number;
   reasoning: string;
+  extracted_location?: string | null;
   preview: string;
 }
 

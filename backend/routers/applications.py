@@ -32,6 +32,7 @@ def _to_application_response(app: Application) -> ApplicationResponse:
         assessment_deadline=app.assessment_deadline,
         jd_filename=app.jd_filename,
         portal_url=app.portal_url,
+        location=app.location,
         last_updated=app.last_updated,
         needs_review=(app.status == "Needs Review" or has_flagged_email),
         email_count=len(emails),
@@ -76,6 +77,7 @@ def list_applications(
                 Application.company.ilike(pattern),
                 Application.role.ilike(pattern),
                 Application.job_id.ilike(pattern),
+                Application.location.ilike(pattern),
             )
         )
 
