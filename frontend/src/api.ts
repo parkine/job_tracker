@@ -6,6 +6,8 @@ import type {
   ChatRequest,
   ChatResponse,
   DocumentAssignResponse,
+  EmailDetail,
+  EmailUpdate,
   JDUploadResponse,
   SyncEmailsResponse,
   UnassignedDocument,
@@ -152,4 +154,32 @@ export async function sendChatMessage(payload: ChatRequest): Promise<ChatRespons
     body: JSON.stringify(payload),
   });
   return handleResponse<ChatResponse>(res);
+}
+
+export async function fetchEmails(params?: {
+  category?: string;
+  search?: string;
+}): Promise<EmailDetail[]> {
+  const qs = new URLSearchParams();
+  if (params?.category && params.category !== "All") {
+    qs.set("category", params.category);
+  }
+  if (params?.search && params.search.trim()) {
+    qs.set("search", params.search.trim());
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const res = await fetch(`${API_BASE}/api/emails${suffix}`);
+  return handleResponse<EmailDetail[]>(res);
+}
+
+export async function updateEmail(
+  emailId: number,
+  payload: EmailUpdate
+): Promise<EmailDetail> {
+  const res = await fetch(`${API_BASE}/api/emails/${emailId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<EmailDetail>(res);
 }

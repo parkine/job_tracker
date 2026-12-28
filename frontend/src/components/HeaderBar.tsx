@@ -1,7 +1,10 @@
 import { useRef, useState } from "react";
-import { Briefcase, FileUp, Plus, RefreshCw } from "lucide-react";
+import { Briefcase, FileUp, Mail, Plus, RefreshCw } from "lucide-react";
+import type { AppRoute } from "../App";
 
 interface HeaderBarProps {
+  activeRoute: AppRoute;
+  onNavigate: (route: AppRoute) => void;
   syncing: boolean;
   autoUploading: boolean;
   onAddApplication: () => void;
@@ -10,6 +13,8 @@ interface HeaderBarProps {
 }
 
 export function HeaderBar({
+  activeRoute,
+  onNavigate,
   syncing,
   autoUploading,
   onAddApplication,
@@ -29,12 +34,12 @@ export function HeaderBar({
 
   return (
     <header className="border-b border-slate-200 bg-white">
-      <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
+      <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-4 py-4 sm:px-6 xl:grid xl:grid-cols-[1fr_auto_1fr] xl:items-center xl:gap-4">
+        <div className="flex min-w-0 items-center gap-3 xl:justify-self-start">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
             <Briefcase className="h-5 w-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h1 className="text-lg font-bold tracking-tight text-slate-900">
               AI Job Application Tracker
             </h1>
@@ -44,7 +49,37 @@ export function HeaderBar({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <nav
+          aria-label="Primary views"
+          className="inline-flex h-9 w-fit items-center self-center rounded-lg border border-slate-200 bg-slate-100 p-1 text-xs font-medium xl:justify-self-center"
+        >
+          <button
+            type="button"
+            onClick={() => onNavigate("/")}
+            className={`inline-flex h-full items-center justify-center gap-1.5 rounded-md px-3 leading-none transition ${
+              activeRoute === "/"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Briefcase className="h-3.5 w-3.5 shrink-0" />
+            <span>Applications</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate("/emails")}
+            className={`inline-flex h-full items-center justify-center gap-1.5 rounded-md px-3 leading-none transition ${
+              activeRoute === "/emails"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Mail className="h-3.5 w-3.5 shrink-0" />
+            <span>Emails</span>
+          </button>
+        </nav>
+
+        <div className="flex flex-wrap items-center gap-2 xl:justify-self-end">
           <input
             ref={globalPdfInputRef}
             type="file"

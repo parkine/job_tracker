@@ -26,6 +26,20 @@ export interface EmailSummary {
   needs_review: boolean;
 }
 
+export interface EmailDetail extends EmailSummary {
+  body_preview: string;
+  application_id: number | null;
+  application_company: string | null;
+  application_role: string | null;
+  application_status: ApplicationStatus | null;
+}
+
+export interface EmailUpdate {
+  application_id?: number;
+  category?: EmailCategory;
+  mark_reviewed?: boolean;
+}
+
 export interface Application {
   id: number;
   company: string;
