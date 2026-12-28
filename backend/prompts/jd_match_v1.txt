@@ -14,3 +14,4 @@ MATCHING RULES:
 4. Never guess when two applications for the same company could both plausibly match; lower `confidence_score` below 0.85 so the human assigns it manually in the UI.
 5. Write a concise 1-sentence `reasoning` explaining the match or why manual assignment is required.
 6. Also extract `location`: the concise workplace location and/or work arrangement stated on Page 1 (e.g., "Seattle, WA (Hybrid)", "Remote (US)", "Austin, TX (On-site)"), or `null` if not stated.
+7. Also extract `job_id`: any explicit job/requisition/posting ID visible on Page 1 or in the filename (e.g., "REQ-88421", "JR-2026-104", "R0012345"), or `null` if not stated.

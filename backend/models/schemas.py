@@ -101,16 +101,42 @@ class JDMatchResult(BaseModel):
         max_length=255,
         description="Concise workplace location extracted from the JD Page 1, e.g. 'Seattle, WA (Hybrid)' or 'Remote (US)'",
     )
+    job_id: Optional[str] = Field(
+        None,
+        max_length=100,
+        description="Explicit requisition or job ID extracted from the JD Page 1 or filename, or null if not stated",
+    )
+
+    @field_validator("location", "job_id", mode="before")
+    @classmethod
+    def normalize_match_metadata(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = " ".join(str(value).strip().split())
+        return cleaned or None
 
 
 class JDLocationExtraction(BaseModel):
-    """Structured output for extracting workplace location from a JD PDF."""
+    """Structured output for extracting workplace location and job ID from a JD PDF."""
 
     location: Optional[str] = Field(
         None,
         max_length=255,
         description="Concise workplace location or work mode from the JD, e.g. 'Austin, TX (Hybrid)' or 'Remote (US)', or null if not stated",
     )
+    job_id: Optional[str] = Field(
+        None,
+        max_length=100,
+        description="Explicit job/requisition/posting ID from the JD, e.g. 'REQ-88421' or 'JR-2026-104', or null if not stated",
+    )
+
+    @field_validator("location", "job_id", mode="before")
+    @classmethod
+    def normalize_extracted_fields(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = " ".join(str(value).strip().split())
+        return cleaned or None
 
 
 class RawEmail(BaseModel):
@@ -359,6 +385,7 @@ class JDUploadResponse(BaseModel):
     chunk_count: int
     embedding_dimensions: int
     extracted_location: Optional[str] = None
+    extracted_job_id: Optional[str] = None
     preview: str
 
 
@@ -377,6 +404,7 @@ class AutoJDUploadResponse(BaseModel):
     confidence_score: float = Field(..., ge=0.0, le=1.0)
     reasoning: str
     extracted_location: Optional[str] = None
+    extracted_job_id: Optional[str] = None
     preview: str
 
 
@@ -402,6 +430,8 @@ class DocumentAssignResponse(BaseModel):
     company: str
     role: str
     chunks_linked: int
+    extracted_location: Optional[str] = None
+    extracted_job_id: Optional[str] = None
 
 
 class RetrievedChunk(BaseModel):

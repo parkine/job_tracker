@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -11,9 +13,10 @@ from sqlalchemy.pool import StaticPool
 from backend.db.database import Base, get_db
 from backend.main import app
 from backend.models.db_models import Application, DocumentChunk
-from backend.models.schemas import JDMatchResult
+from backend.models.schemas import JDLocationExtraction, JDMatchResult
 from backend.routers.documents import get_embedder, get_jd_matcher
 from backend.services.extraction import load_prompt
+from backend.services.rag import extract_jd_metadata, extract_job_id_heuristic
 from backend.tests.test_pdf_rag import DeterministicBagOfWordsEmbedder, _build_minimal_pdf
 
 
@@ -238,3 +241,110 @@ def test_upload_jd_auto_rejects_hallucinated_application_id_to_unassigned(auto_m
         ).status_code
         == 404
     )
+
+
+def test_extract_job_id_heuristic_and_llm_metadata_fallback():
+    assert extract_job_id_heuristic("Job Requisition ID: JR-2026-104\nRole: ML Intern") == "JR-2026-104"
+    assert extract_job_id_heuristic("Req #: 26004812") == "26004812"
+    assert extract_job_id_heuristic("Required: 3+ years of Python experience") is None
+    assert extract_job_id_heuristic("Job ID: Available immediately") is None
+    assert extract_job_id_heuristic("No ID in body", filename="Acme_REQ-99421_JD.pdf") == "REQ-99421"
+
+    # LLM fallback fills prose location and job_id when regex heuristics miss.
+    class FakeModels:
+        def generate_content(self, *, model, contents, config):
+            return SimpleNamespace(
+                parsed=JDLocationExtraction(
+                    location="Boston, MA (Hybrid)",
+                    job_id="R0055123",
+                )
+            )
+
+    loc, jid = extract_jd_metadata(
+        "Join our robotics team in our downtown Boston office three days a week.",
+        filename="robotics_intern.pdf",
+        use_llm_fallback=True,
+        client=SimpleNamespace(models=FakeModels()),  # type: ignore[arg-type]
+    )
+    assert loc == "Boston, MA (Hybrid)"
+    assert jid == "R0055123"
+
+
+def test_manual_assign_backfills_location_and_job_id_from_unassigned_chunks(auto_match_env):
+    client, session_factory, _, stripe_id = auto_match_env
+    stub_matcher = StubJDMatcher(
+        JDMatchResult(
+            matched_application_id=None,
+            confidence_score=0.40,
+            reasoning="Uploaded before application existed.",
+        )
+    )
+    app.dependency_overrides[get_jd_matcher] = lambda: stub_matcher
+
+    # Put location and job_id after a long intro so they appear past chunk #1's first 500 chars.
+    filler = "We build scalable financial infrastructure and machine learning systems. " * 20
+    pdf_bytes = _build_minimal_pdf(
+        [
+            f"Senior ML Engineer\n{filler}\nPrimary Location: Austin, TX (Hybrid)\nJob ID: JR-77890",
+        ]
+    )
+    upload_resp = client.post(
+        "/api/upload-jd-auto",
+        files={"file": ("preuploaded_jd.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert upload_resp.status_code == 201
+    assert upload_resp.json()["status"] == "unassigned"
+
+    # Manually assign to Stripe (which has location=None and job_id=None).
+    assign_resp = client.patch(
+        "/api/documents/preuploaded_jd.pdf/assign",
+        json={"application_id": stripe_id},
+    )
+    assert assign_resp.status_code == 200
+    body = assign_resp.json()
+    assert body["extracted_location"] == "Austin, TX (Hybrid)"
+    assert body["extracted_job_id"] == "JR-77890"
+
+    with session_factory() as db:
+        stripe_row = db.get(Application, stripe_id)
+        assert stripe_row is not None
+        assert stripe_row.location == "Austin, TX (Hybrid)"
+        assert stripe_row.job_id == "JR-77890"
+
+
+def test_direct_upload_backfills_job_id_without_overwriting_existing(auto_match_env):
+    client, session_factory, northstar_id, stripe_id = auto_match_env
+
+    # Stripe has no job_id or location -> both should be backfilled.
+    stripe_pdf = _build_minimal_pdf(
+        [
+            "Stripe Senior ML Engineer\nLocation: Remote (US)\nRequisition ID: R-44012",
+        ]
+    )
+    resp = client.post(
+        f"/api/applications/{stripe_id}/upload-jd",
+        files={"file": ("stripe_direct.pdf", stripe_pdf, "application/pdf")},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["extracted_location"] == "Remote (US)"
+    assert resp.json()["extracted_job_id"] == "R-44012"
+
+    # Northstar already has job_id="REQ-88421" -> should preserve existing job_id.
+    ns_pdf = _build_minimal_pdf(
+        [
+            "Northstar AI\nLocation: New York, NY (On-site)\nJob ID: DIFFERENT-999",
+        ]
+    )
+    ns_resp = client.post(
+        f"/api/applications/{northstar_id}/upload-jd",
+        files={"file": ("northstar_direct.pdf", ns_pdf, "application/pdf")},
+    )
+    assert ns_resp.status_code == 201
+
+    with session_factory() as db:
+        stripe_row = db.get(Application, stripe_id)
+        ns_row = db.get(Application, northstar_id)
+        assert stripe_row is not None and stripe_row.job_id == "R-44012"
+        assert stripe_row.location == "Remote (US)"
+        assert ns_row is not None and ns_row.job_id == "REQ-88421"
+        assert ns_row.location == "New York, NY (On-site)"
