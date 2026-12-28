@@ -65,6 +65,18 @@ export async function updateApplication(
   return handleResponse<Application>(res);
 }
 
+export async function mergeApplications(
+  sourceId: number,
+  targetApplicationId: number
+): Promise<Application> {
+  const res = await fetch(`${API_BASE}/api/applications/${sourceId}/merge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target_application_id: targetApplicationId }),
+  });
+  return handleResponse<Application>(res);
+}
+
 export async function uploadApplicationJd(
   applicationId: number,
   file: File

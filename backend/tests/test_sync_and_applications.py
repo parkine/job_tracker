@@ -280,6 +280,93 @@ def test_list_filter_and_human_in_the_loop_patch(test_client_and_session):
     assert loc_search[0]["id"] == flagged_id
 
 
+def test_merge_duplicate_applications_combines_emails_dates_and_deletes_source(
+    test_client_and_session,
+):
+    client, session_factory = test_client_and_session
+
+    with session_factory() as db:
+        oracle_app = Application(
+            company="Oracle",
+            role="Casino Marketing Analytics & AI Automation Intern",
+            status="Applied",
+            applied_date=datetime(2026, 12, 1, 10, 0, 0),
+            portal_url="https://oracle.example.com/status",
+            location="Miami, FL (On-site)",
+        )
+        holland_app = Application(
+            company="Holland America Line",
+            role="Casino Marketing Analytics & AI Automation Intern",
+            status="Rejected",
+            applied_date=datetime(2026, 12, 20, 14, 0, 0),
+        )
+        db.add_all([oracle_app, holland_app])
+        db.flush()
+
+        db.add_all(
+            [
+                Email(
+                    application_id=oracle_app.id,
+                    gmail_id="merge_email_applied",
+                    subject="Thank you for applying",
+                    sender="Oracle ATS <[REDACTED]@oraclecloud.com>",
+                    received_at=datetime(2026, 12, 1, 10, 0, 0),
+                    category="Applied",
+                    raw_body="Thank you for applying.",
+                    confidence_score=0.95,
+                    needs_review=False,
+                ),
+                Email(
+                    application_id=holland_app.id,
+                    gmail_id="merge_email_rejected",
+                    subject="Update on your application",
+                    sender="Holland America <[REDACTED]@hollandamerica.com>",
+                    received_at=datetime(2026, 12, 20, 14, 0, 0),
+                    category="Rejected",
+                    raw_body="We will not be moving forward.",
+                    confidence_score=0.96,
+                    needs_review=False,
+                ),
+            ]
+        )
+        db.commit()
+        source_id = oracle_app.id
+        target_id = holland_app.id
+
+    # Self-merge rejected
+    assert (
+        client.post(
+            f"/api/applications/{source_id}/merge",
+            json={"target_application_id": source_id},
+        ).status_code
+        == 400
+    )
+
+    # Merge Oracle (Applied) -> Holland America Line (Rejected)
+    merge_resp = client.post(
+        f"/api/applications/{source_id}/merge",
+        json={"target_application_id": target_id},
+    )
+    assert merge_resp.status_code == 200
+    merged = merge_resp.json()
+    assert merged["id"] == target_id
+    assert merged["company"] == "Holland America Line"
+    assert merged["status"] == "Rejected"
+    assert merged["applied_date"] == "2026-12-01T10:00:00"
+    assert merged["portal_url"] == "https://oracle.example.com/status"
+    assert merged["location"] == "Miami, FL (On-site)"
+    assert merged["email_count"] == 2
+    assert {e["category"] for e in merged["emails"]} == {"Applied", "Rejected"}
+
+    # Source row is deleted and emails belong solely to target.
+    with session_factory() as db:
+        assert db.get(Application, source_id) is None
+        remaining_emails = db.scalars(
+            select(Email).where(Email.application_id == target_id)
+        ).all()
+        assert len(remaining_emails) == 2
+
+
 def test_gmail_mcp_paginates_next_page_token_and_skips_synced_ids(monkeypatch):
     import json
     from backend.mcp_servers import gmail_mcp

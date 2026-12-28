@@ -10,6 +10,7 @@ import {
   Pencil,
   Search,
   Upload,
+  X,
 } from "lucide-react";
 import type { Application } from "../types";
 import { StatusBadge } from "./StatusBadge";
@@ -157,8 +158,18 @@ export function ApplicationsTable({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search company, role, location, or job ID..."
-              className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-8 text-sm text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => onSearchChange("")}
+                className="absolute right-2 top-2 rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -199,15 +210,15 @@ export function ApplicationsTable({
       </div>
 
       <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+        <table className="w-full min-w-[840px] table-fixed divide-y divide-slate-200 text-left text-sm">
           <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
             <tr>
-              <th className="px-4 py-3">Company &amp; Role</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Salary</th>
-              <th className="px-4 py-3">Dates</th>
-              <th className="px-4 py-3">Portal &amp; JD</th>
-              <th className="px-4 py-3 text-right">Actions</th>
+              <th className="w-[28%] px-4 py-3 text-left">Company &amp; Role</th>
+              <th className="w-[12%] px-4 py-3 text-left">Status</th>
+              <th className="w-[12%] px-4 py-3 text-left">Salary</th>
+              <th className="w-[16%] px-4 py-3 text-left">Dates</th>
+              <th className="w-[14%] px-4 py-3 text-left">Portal &amp; JD</th>
+              <th className="w-[18%] px-4 py-3 text-left">Actions</th>
             </tr>
           </thead>
 
@@ -236,11 +247,10 @@ export function ApplicationsTable({
                       app.needs_review ? "bg-rose-50/30" : ""
                     }`}
                   >
-                    <td className="px-4 py-3.5">
-                      <div className="flex items-start gap-2">
-                        <div>
-                          <div className="flex items-center gap-2 font-semibold text-slate-900">
-                            <span>{app.company}</span>
+                    <td className="px-4 py-3.5 align-top">
+                      <div className="min-w-0 break-words">
+                        <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
+                          <span>{app.company}</span>
                             {app.needs_review && (
                               <span
                                 title="Low-confidence AI extraction (< 0.75) — click Edit to confirm"
@@ -264,19 +274,18 @@ export function ApplicationsTable({
                               {app.email_count} email{app.email_count === 1 ? "" : "s"}
                             </div>
                           </div>
-                        </div>
                       </div>
                     </td>
 
-                    <td className="whitespace-nowrap px-4 py-3.5">
+                    <td className="whitespace-nowrap px-4 py-3.5 align-top">
                       <StatusBadge status={app.status} />
                     </td>
 
-                    <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-700">
+                    <td className="break-words px-4 py-3.5 align-top text-xs text-slate-700">
                       {formatSalary(app)}
                     </td>
 
-                    <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-600">
+                    <td className="whitespace-nowrap px-4 py-3.5 align-top text-xs text-slate-600">
                       {(() => {
                         const timeline = getStageTimeline(app);
                         return (
@@ -303,10 +312,10 @@ export function ApplicationsTable({
                       })()}
                     </td>
 
-                    <td className="px-4 py-3.5 text-xs">
-                      <div className="flex flex-col gap-1">
+                    <td className="px-4 py-3.5 align-top text-xs">
+                      <div className="flex min-w-0 flex-col gap-1">
                         {app.jd_filename ? (
-                          <span className="inline-flex max-w-[180px] items-center gap-1 truncate text-emerald-700">
+                          <span className="inline-flex max-w-full items-center gap-1 truncate text-emerald-700">
                             <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
                             <span className="truncate" title={app.jd_filename}>
                               {app.jd_filename}
@@ -338,8 +347,8 @@ export function ApplicationsTable({
                       </div>
                     </td>
 
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
+                    <td className="px-4 py-3.5 align-top text-left">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           disabled={isUploading}

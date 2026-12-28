@@ -206,6 +206,12 @@ class ApplicationUpdate(BaseModel):
         return cleaned
 
 
+class ApplicationMergeRequest(BaseModel):
+    """Request payload for POST /api/applications/{source_id}/merge."""
+
+    target_application_id: int = Field(..., ge=1)
+
+
 class SyncEmailsRequest(BaseModel):
     query: Optional[str] = Field(None, description="Optional Gmail search query override (defaults to label:job)")
     max_results: Optional[int] = Field(None, ge=1, le=250)
