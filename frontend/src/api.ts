@@ -8,6 +8,7 @@ import type {
   DocumentAssignResponse,
   EmailDetail,
   EmailUpdate,
+  JDDocument,
   JDUploadResponse,
   SyncEmailsResponse,
   UnassignedDocument,
@@ -128,6 +129,16 @@ export async function uploadJdAuto(file: File): Promise<AutoJDUploadResponse> {
     body: form,
   });
   return handleResponse<AutoJDUploadResponse>(res);
+}
+
+export async function fetchJdDocuments(search?: string): Promise<JDDocument[]> {
+  const qs = new URLSearchParams();
+  if (search && search.trim()) {
+    qs.set("search", search.trim());
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const res = await fetch(`${API_BASE}/api/documents${suffix}`);
+  return handleResponse<JDDocument[]>(res);
 }
 
 export async function fetchUnassignedDocuments(): Promise<UnassignedDocument[]> {

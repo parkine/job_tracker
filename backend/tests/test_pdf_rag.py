@@ -378,3 +378,68 @@ def test_search_job_docs_vector_filters_and_cites(rag_client_and_session):
             min_similarity=0.25,
         )
         assert no_hits == []
+
+
+def test_stitch_overlapping_chunks_deduplicates_boundary():
+    from backend.services.rag import stitch_overlapping_chunks
+
+    c1 = "Intro paragraph about the ML Engineer role. Required skills include Python, FastAPI, and pgvector."
+    c2 = "Required skills include Python, FastAPI, and pgvector. Responsibilities include building RAG pipelines."
+    stitched = stitch_overlapping_chunks([c1, c2])
+    assert stitched.count("Required skills include Python, FastAPI, and pgvector.") == 1
+    assert "Intro paragraph about the ML Engineer role." in stitched
+    assert "Responsibilities include building RAG pipelines." in stitched
+
+
+def test_list_jd_documents_returns_linked_and_unassigned_with_search(rag_client_and_session):
+    client, session_factory, embedder, northstar_id, _ = rag_client_and_session
+
+    ns_pdf = _build_minimal_pdf(
+        [
+            "Northstar AI — AI/ML Engineer\nLocation: Seattle, WA (Hybrid)\n"
+            "Pay Range: $135,000 - $160,000\nRequirements: FastAPI, pgvector, PyTorch.",
+        ]
+    )
+    assert (
+        client.post(
+            f"/api/applications/{northstar_id}/upload-jd",
+            files={"file": ("northstar_ai.pdf", ns_pdf, "application/pdf")},
+        ).status_code
+        == 201
+    )
+
+    # Seed an unassigned JD chunk directly to confirm both linked and unassigned appear.
+    with session_factory() as db:
+        db.add(
+            DocumentChunk(
+                application_id=None,
+                source_type="jd_pdf",
+                filename="orphan_jd.pdf",
+                chunk_index=1,
+                content="Robotics Perception Intern working with ROS2 and CUDA kernels.",
+                embedding=embedder.embed_documents(["Robotics Perception Intern ROS2 CUDA"])[0],
+            )
+        )
+        db.commit()
+
+    resp = client.get("/api/documents")
+    assert resp.status_code == 200
+    docs = resp.json()
+    assert len(docs) == 2
+    assert docs[0]["application_id"] == northstar_id
+    assert docs[0]["company"] == "Northstar AI"
+    assert docs[0]["location"] == "Seattle, WA (Hybrid)"
+    assert docs[0]["salary_min"] == 135000
+    assert "PyTorch" in docs[0]["full_text"]
+    assert len(docs[0]["chunks"]) == docs[0]["chunk_count"]
+
+    assert docs[1]["application_id"] is None
+    assert docs[1]["filename"] == "orphan_jd.pdf"
+    assert "ROS2" in docs[1]["full_text"]
+
+    # Search matches inside JD full text (skills/keywords) as well as company/role.
+    cuda_hits = client.get("/api/documents", params={"search": "CUDA"}).json()
+    assert [d["filename"] for d in cuda_hits] == ["orphan_jd.pdf"]
+
+    ns_hits = client.get("/api/documents", params={"search": "PyTorch"}).json()
+    assert [d["filename"] for d in ns_hits] == ["northstar_ai.pdf"]

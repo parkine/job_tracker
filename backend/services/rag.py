@@ -23,6 +23,8 @@ from backend.models.db_models import Application, DocumentChunk
 from backend.models.schemas import (
     AutoJDUploadResponse,
     DocumentAssignResponse,
+    JDDocumentChunkResponse,
+    JDDocumentResponse,
     JDLocationExtraction,
     JDMatchResult,
     JDUploadResponse,
@@ -806,6 +808,115 @@ def ingest_jd_pdf_auto(
         extracted_salary_max=extracted_salary_max,
         preview=chunks[0][:240],
     )
+
+
+def stitch_overlapping_chunks(
+    contents: list[str],
+    max_overlap: int = 600,
+    min_overlap: int = 20,
+) -> str:
+    """Reconstruct readable JD text from overlapping chunks without duplicating overlap."""
+    if not contents:
+        return ""
+    stitched = contents[0].strip()
+    for raw_next in contents[1:]:
+        nxt = raw_next.strip()
+        if not nxt:
+            continue
+        tail = stitched[-max_overlap:]
+        head = nxt[:max_overlap]
+        overlap_len = 0
+        max_k = min(len(tail), len(head))
+        for k in range(max_k, min_overlap - 1, -1):
+            if tail.endswith(head[:k]):
+                overlap_len = k
+                break
+        if overlap_len > 0:
+            stitched = stitched + nxt[overlap_len:]
+        else:
+            stitched = stitched + "\n\n" + nxt
+    return stitched
+
+
+def list_jd_documents(
+    db: Session,
+    *,
+    search: str | None = None,
+) -> list[JDDocumentResponse]:
+    """Return all stored JD PDF documents (linked and unassigned) with reconstructed full text."""
+    rows = db.execute(
+        select(DocumentChunk, Application)
+        .outerjoin(Application, DocumentChunk.application_id == Application.id)
+        .where(DocumentChunk.source_type == "jd_pdf")
+        .order_by(
+            DocumentChunk.application_id.asc(),
+            DocumentChunk.filename.asc(),
+            DocumentChunk.chunk_index.asc(),
+        )
+    ).all()
+
+    grouped: dict[tuple[int | None, str], tuple[Application | None, list[DocumentChunk]]] = {}
+    for chunk, app in rows:
+        fname = chunk.filename or (app.jd_filename if app else None) or "job_description.pdf"
+        key = (chunk.application_id, fname)
+        if key not in grouped:
+            grouped[key] = (app, [])
+        grouped[key][1].append(chunk)
+
+    q = (search or "").strip().lower()
+    results: list[tuple[tuple[int, float, str], JDDocumentResponse]] = []
+    epoch = datetime(1970, 1, 1)
+
+    for (app_id, fname), (app, chunks) in grouped.items():
+        ordered = sorted(chunks, key=lambda c: c.chunk_index)
+        full_text = stitch_overlapping_chunks([c.content for c in ordered])
+        doc = JDDocumentResponse(
+            filename=fname,
+            application_id=app_id,
+            company=app.company if app else None,
+            role=app.role if app else None,
+            job_id=app.job_id if app else None,
+            status=app.status if app else None,  # type: ignore[arg-type]
+            location=app.location if app else None,
+            salary_min=app.salary_min if app else None,
+            salary_max=app.salary_max if app else None,
+            salary_source=app.salary_source if app else None,  # type: ignore[arg-type]
+            chunk_count=len(ordered),
+            preview=ordered[0].content[:240],
+            full_text=full_text,
+            chunks=[
+                JDDocumentChunkResponse(chunk_index=c.chunk_index, content=c.content)
+                for c in ordered
+            ],
+        )
+
+        if q:
+            haystack = " ".join(
+                filter(
+                    None,
+                    [
+                        doc.filename,
+                        doc.company,
+                        doc.role,
+                        doc.job_id,
+                        doc.location,
+                        doc.full_text,
+                    ],
+                )
+            ).lower()
+            if q not in haystack:
+                continue
+
+        # Sort linked applications newest-updated first, then unassigned JDs by filename.
+        sort_key = (
+            0 if app is not None else 1,
+            -(app.last_updated - epoch).total_seconds() if (app and app.last_updated) else 0.0,
+            fname.lower(),
+        )
+        results.append((sort_key, doc))
+
+    results.sort(key=lambda item: item[0])
+    return [doc for _, doc in results]
 
 
 def list_unassigned_documents(db: Session) -> list[UnassignedDocumentResponse]:

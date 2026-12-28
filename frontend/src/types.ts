@@ -155,6 +155,28 @@ export interface UnassignedDocument {
   preview: string;
 }
 
+export interface JDDocumentChunk {
+  chunk_index: number;
+  content: string;
+}
+
+export interface JDDocument {
+  filename: string;
+  application_id: number | null;
+  company: string | null;
+  role: string | null;
+  job_id: string | null;
+  status: ApplicationStatus | null;
+  location: string | null;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_source: SalarySource | null;
+  chunk_count: number;
+  preview: string;
+  full_text: string;
+  chunks: JDDocumentChunk[];
+}
+
 export interface DocumentAssignResponse {
   filename: string;
   application_id: number;

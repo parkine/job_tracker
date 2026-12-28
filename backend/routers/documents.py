@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from backend.config import Settings, get_settings
@@ -11,6 +11,7 @@ from backend.models.schemas import (
     AutoJDUploadResponse,
     DocumentAssignRequest,
     DocumentAssignResponse,
+    JDDocumentResponse,
     JDUploadResponse,
     UnassignedDocumentResponse,
 )
@@ -22,6 +23,7 @@ from backend.services.rag import (
     assign_document_to_application,
     ingest_jd_pdf,
     ingest_jd_pdf_auto,
+    list_jd_documents,
     list_unassigned_documents,
 )
 
@@ -113,6 +115,15 @@ async def upload_jd_auto(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
+
+
+@router.get("/documents", response_model=list[JDDocumentResponse])
+def get_all_jd_documents(
+    search: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> list[JDDocumentResponse]:
+    """List all uploaded JD PDFs (linked and unassigned) with reconstructed readable text."""
+    return list_jd_documents(db, search=search)
 
 
 @router.get("/documents/unassigned", response_model=list[UnassignedDocumentResponse])
