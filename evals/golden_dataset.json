@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Versioned golden evaluation dataset for EmailExtraction structured accuracy, guardrails, and Hybrid SQL+Vector RAG grounding.",
   "extraction_cases": [
     {
@@ -158,6 +158,88 @@
         "role_contains": "unknown",
         "job_id": null,
         "category": "Interview",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_source": "None",
+        "needs_review": false
+      }
+    },
+    {
+      "id": "ext_09_thank_you_plus_assessment_invite",
+      "email": {
+        "gmail_id": "eval_ext_09",
+        "subject": "Thank you for applying to Meridian Labs - Next Step",
+        "sender": "Meridian Labs Careers <careers@meridianlabs.example.com>",
+        "received_at": "2026-12-23T14:00:00",
+        "body": "Hi Candidate,\n\nThank you for applying for the Data Science Intern role at Meridian Labs! As the next step in our selection process, please complete our online SHL cognitive assessment within 5 days.\n\nBest,\nMeridian Labs Talent Team"
+      },
+      "expected": {
+        "company_contains": "meridian",
+        "role_contains": "data science intern",
+        "job_id": null,
+        "category": "Assessment",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_source": "None",
+        "has_deadline": true,
+        "needs_review": false
+      }
+    },
+    {
+      "id": "ext_10_thank_you_assessment_completed",
+      "email": {
+        "gmail_id": "eval_ext_10",
+        "subject": "Thank you!",
+        "sender": "HireVue <donotreply@hirevue.com>",
+        "received_at": "2026-12-23T16:30:00",
+        "body": "Thank you for completing your HireVue assessment for the Revenue Data Science Intern position at Harbor Cruises. We have sent your completed responses to the Harbor Cruises hiring team for review."
+      },
+      "expected": {
+        "company_contains": "harbor",
+        "role_contains": "revenue data science intern",
+        "job_id": null,
+        "category": "Assessment",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_source": "None",
+        "needs_review": false
+      }
+    },
+    {
+      "id": "ext_11_thank_you_one_way_video_screen",
+      "email": {
+        "gmail_id": "eval_ext_11",
+        "subject": "Thank you for your application to Apex Analytics",
+        "sender": "Apex Analytics <recruiting@apexanalytics.example.com>",
+        "received_at": "2026-12-24T09:00:00",
+        "body": "Thank you for submitting your application for the AI Engineer Intern role at Apex Analytics. Before our team reviews your application, please complete a brief asynchronous one-way video questionnaire on Modern Hire by 2026-12-29T18:00:00."
+      },
+      "expected": {
+        "company_contains": "apex",
+        "role_contains": "ai engineer intern",
+        "job_id": null,
+        "category": "Assessment",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_source": "None",
+        "has_deadline": true,
+        "needs_review": false
+      }
+    },
+    {
+      "id": "ext_12_thank_you_pure_applied",
+      "email": {
+        "gmail_id": "eval_ext_12",
+        "subject": "Thank you for applying - Analytics Engineer",
+        "sender": "Workday <myworkday@beaconhealth.example.com>",
+        "received_at": "2026-12-24T11:15:00",
+        "body": "Thank you for applying to Beacon Health for the Analytics Engineer position. Our talent team will carefully review your background and reach out if your qualifications match our needs."
+      },
+      "expected": {
+        "company_contains": "beacon",
+        "role_contains": "analytics engineer",
+        "job_id": null,
+        "category": "Applied",
         "salary_min": null,
         "salary_max": null,
         "salary_source": "None",

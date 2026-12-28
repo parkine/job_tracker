@@ -17,8 +17,8 @@ from evals.run_evals import (
 
 def test_golden_dataset_schema_is_valid():
     dataset = load_golden_dataset()
-    assert dataset["version"] == "1.0.0"
-    assert len(dataset["extraction_cases"]) >= 8
+    assert dataset["version"] == "1.1.0"
+    assert len(dataset["extraction_cases"]) >= 12
     assert len(dataset["chat_cases"]) >= 5
 
     for case in dataset["extraction_cases"]:

@@ -126,8 +126,9 @@ class ModelBenchmarkSummary:
 
 
 def estimate_cost_usd(model_name: str, input_tokens: int, output_tokens: int) -> float:
+    base_model = model_name.split(" (", 1)[0]
     in_rate, out_rate = MODEL_PRICING_PER_1M_TOKENS.get(
-        model_name, DEFAULT_PRICING_PER_1M_TOKENS
+        base_model, DEFAULT_PRICING_PER_1M_TOKENS
     )
     return (input_tokens / 1_000_000.0) * in_rate + (output_tokens / 1_000_000.0) * out_rate
 
@@ -358,13 +359,20 @@ def evaluate_model(
     model_name: str,
     dataset: dict[str, Any],
     settings: Settings,
-    embedder: EmbeddingProvider,
+    embedder: EmbeddingProvider | None,
     delay_seconds: float = 0.0,
+    prompt_version: str | None = None,
+    extraction_only: bool = False,
 ) -> tuple[ModelBenchmarkSummary, list[dict[str, Any]]]:
-    summary = ModelBenchmarkSummary(model_name=model_name)
+    label = f"{model_name} ({prompt_version})" if prompt_version else model_name
+    summary = ModelBenchmarkSummary(model_name=label)
     details: list[dict[str, Any]] = []
 
-    extractor = EmailExtractor(settings=settings, model_name=model_name)
+    extractor = EmailExtractor(
+        settings=settings,
+        model_name=model_name,
+        prompt_version=prompt_version,
+    )
     for case in dataset.get("extraction_cases", []):
         summary.extraction_cases += 1
         raw_email = RawEmail.model_validate(case["email"])
@@ -404,6 +412,10 @@ def evaluate_model(
         if delay_seconds > 0:
             time.sleep(delay_seconds)
 
+    if extraction_only:
+        return summary, details
+
+    assert embedder is not None
     engine, SessionLocal = _seed_eval_database(embedder)
     chat_agent = HybridChatAgent(
         settings=settings,
@@ -469,6 +481,17 @@ def main() -> None:
         default=Path(__file__).resolve().parent / "golden_dataset.json",
     )
     parser.add_argument(
+        "--prompt-version",
+        type=str,
+        default=None,
+        help="Optional extraction prompt version override (e.g., extraction_v1, extraction_v2).",
+    )
+    parser.add_argument(
+        "--extraction-only",
+        action="store_true",
+        help="Run only extraction cases (useful for fast prompt A/B comparisons).",
+    )
+    parser.add_argument(
         "--delay-seconds",
         type=float,
         default=0.0,
@@ -482,22 +505,24 @@ def main() -> None:
         raise SystemExit("GEMINI_API_KEY is required in .env to run live evals.")
 
     dataset = load_golden_dataset(args.dataset)
-    embedder = GeminiEmbedder(settings=settings)
+    embedder = None if args.extraction_only else GeminiEmbedder(settings=settings)
 
     summaries: list[ModelBenchmarkSummary] = []
     all_details: dict[str, list[dict[str, Any]]] = {}
 
     for model_name in args.models:
-        print(f"==> Evaluating {model_name} ...", flush=True)
+        print(f"==> Evaluating {model_name} (prompt={args.prompt_version or settings.extraction_prompt_version}) ...", flush=True)
         summary, details = evaluate_model(
             model_name=model_name,
             dataset=dataset,
             settings=settings,
             embedder=embedder,
             delay_seconds=args.delay_seconds,
+            prompt_version=args.prompt_version,
+            extraction_only=args.extraction_only,
         )
         summaries.append(summary)
-        all_details[model_name] = details
+        all_details[summary.model_name] = details
         if summary.errors:
             print(f"    Warnings/Errors ({len(summary.errors)}): {summary.errors}", flush=True)
 
