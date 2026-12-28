@@ -124,6 +124,7 @@ export interface JDUploadResponse {
   chunk_count: number;
   embedding_dimensions: number;
   extracted_location?: string | null;
+  extracted_job_id?: string | null;
   preview: string;
 }
 
@@ -140,6 +141,7 @@ export interface AutoJDUploadResponse {
   confidence_score: number;
   reasoning: string;
   extracted_location?: string | null;
+  extracted_job_id?: string | null;
   preview: string;
 }
 
@@ -155,6 +157,8 @@ export interface DocumentAssignResponse {
   company: string;
   role: string;
   chunks_linked: number;
+  extracted_location?: string | null;
+  extracted_job_id?: string | null;
 }
 
 export interface ChatHistoryMessage {

@@ -137,9 +137,13 @@ export function useJobTracker() {
     setNotice(null);
     try {
       const res = await assignUnassignedDocument(filename, applicationId);
+      const extras: string[] = [];
+      if (res.extracted_location) extras.push(`Location: ${res.extracted_location}`);
+      if (res.extracted_job_id) extras.push(`Job ID: ${res.extracted_job_id}`);
+      const suffix = extras.length > 0 ? ` (${extras.join(" · ")})` : "";
       setNotice({
         type: "success",
-        message: `Linked "${res.filename}" (${res.chunks_linked} chunks) to ${res.company} — ${res.role}.`,
+        message: `Linked "${res.filename}" (${res.chunks_linked} chunks) to ${res.company} — ${res.role}${suffix}.`,
       });
       await loadData();
     } catch (err) {
