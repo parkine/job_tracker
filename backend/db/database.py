@@ -53,6 +53,11 @@ def init_db(target_engine=None) -> None:
                     "CHECK (status IN ('Applied', 'Assessment', 'Interview', 'Rejected', 'Declined', 'Offer', 'Needs Review'))"
                 )
             )
+            conn.execute(
+                text(
+                    "ALTER TABLE applications ADD COLUMN IF NOT EXISTS location VARCHAR(255)"
+                )
+            )
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS applications (
     assessment_deadline TIMESTAMP,
     jd_filename VARCHAR(255),
     portal_url VARCHAR(500),
+    location VARCHAR(255),
     last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(company, role)
 );

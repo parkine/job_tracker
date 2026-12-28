@@ -48,3 +48,7 @@ EXTRACTION RULES:
 9. portal_url:
    - Extract the URL ONLY if the email explicitly links to a candidate portal or application status page (e.g., Workday, Greenhouse, iCIMS, company careers portal).
    - Ignore unsubscribe links, social media links, or generic homepage URLs. Return null if no status portal URL is provided.
+
+10. location:
+   - Extract the concise workplace location and/or work arrangement ONLY if stated (e.g., "Seattle, WA (Hybrid)", "Remote (US)", "New York, NY (On-site)").
+   - Return null if no job location is mentioned.

@@ -128,6 +128,7 @@ def _upsert_application(
             applied_date=received_at if extraction.category != "Other" else None,
             assessment_deadline=extraction.assessment_deadline,
             portal_url=extraction.portal_url,
+            location=extraction.location,
             last_updated=_utcnow(),
         )
         db.add(app)
@@ -145,6 +146,8 @@ def _upsert_application(
             app.assessment_deadline = extraction.assessment_deadline
         if extraction.portal_url and not app.portal_url:
             app.portal_url = extraction.portal_url
+        if extraction.location and not app.location:
+            app.location = extraction.location
         if extraction.salary_min is not None:
             # Prefer employer-listed salary over candidate-expected or None.
             if app.salary_source != "Company" or extraction.salary_source == "Company":

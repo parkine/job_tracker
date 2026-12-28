@@ -52,6 +52,11 @@ class EmailExtraction(BaseModel):
         max_length=500,
         description="Candidate portal or application status URL if explicitly provided in the email",
     )
+    location: Optional[str] = Field(
+        None,
+        max_length=255,
+        description="Concise workplace location or work mode if stated, e.g. 'Seattle, WA (Hybrid)' or 'Remote (US)'",
+    )
 
     @field_validator("portal_url", mode="before")
     @classmethod
@@ -91,6 +96,21 @@ class JDMatchResult(BaseModel):
     )
     confidence_score: float = Field(..., ge=0.0, le=1.0)
     reasoning: str = Field(..., description="Brief 1-sentence justification for match")
+    location: Optional[str] = Field(
+        None,
+        max_length=255,
+        description="Concise workplace location extracted from the JD Page 1, e.g. 'Seattle, WA (Hybrid)' or 'Remote (US)'",
+    )
+
+
+class JDLocationExtraction(BaseModel):
+    """Structured output for extracting workplace location from a JD PDF."""
+
+    location: Optional[str] = Field(
+        None,
+        max_length=255,
+        description="Concise workplace location or work mode from the JD, e.g. 'Austin, TX (Hybrid)' or 'Remote (US)', or null if not stated",
+    )
 
 
 class RawEmail(BaseModel):
@@ -131,6 +151,7 @@ class ApplicationResponse(BaseModel):
     assessment_deadline: Optional[datetime] = None
     jd_filename: Optional[str] = None
     portal_url: Optional[str] = None
+    location: Optional[str] = None
     last_updated: datetime
     needs_review: bool = False
     email_count: int = 0
@@ -154,10 +175,23 @@ class ApplicationUpdate(BaseModel):
         max_length=500,
         description="Candidate portal or application status URL (http:// or https://); pass empty string to clear",
     )
+    location: Optional[str] = Field(
+        None,
+        max_length=255,
+        description="Workplace location or work mode (e.g. 'Seattle, WA (Hybrid)'); pass empty string to clear",
+    )
     mark_reviewed: Optional[bool] = Field(
         None,
         description="When true, clears needs_review on associated emails after human confirmation",
     )
+
+    @field_validator("location", mode="before")
+    @classmethod
+    def normalize_location(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = " ".join(str(value).strip().split())
+        return cleaned[:255] if cleaned else None
 
     @field_validator("portal_url", mode="before")
     @classmethod
@@ -210,6 +244,7 @@ class JDUploadResponse(BaseModel):
     page_count: int
     chunk_count: int
     embedding_dimensions: int
+    extracted_location: Optional[str] = None
     preview: str
 
 
@@ -227,6 +262,7 @@ class AutoJDUploadResponse(BaseModel):
     embedding_dimensions: int
     confidence_score: float = Field(..., ge=0.0, le=1.0)
     reasoning: str
+    extracted_location: Optional[str] = None
     preview: str
 
 
