@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 import re
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 _HEADER_PREFIXES = (
     "delivered-to:",
@@ -38,20 +38,53 @@ _ADDRESS_RE = re.compile(
     r"(?:\s*,?\s*(?:Apt|Suite|Ste|Unit|#)\s*[A-Za-z0-9-]+)?\b"
 )
 _URL_RE = re.compile(r"https?://[^\s<>\"')]+", re.IGNORECASE)
+_MAX_URL_PATH_CHARS = 240
+# Strict allowlist of non-sensitive ATS routing query parameters to preserve for clickable portal URLs.
+_SAFE_URL_QUERY_PARAMS = frozenset(
+    {
+        "dcr_ci",
+        "gh_jid",
+        "jobid",
+        "job_id",
+        "reqid",
+        "req_id",
+        "requisitionid",
+        "career_job_req_id",
+        "posting",
+        "postingid",
+        "site",
+        "lang",
+        "locale",
+        "company",
+        "org",
+    }
+)
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 
 
 def _strip_url_query(match: re.Match[str]) -> str:
     raw_url = match.group(0)
+    stripped_url = raw_url.rstrip(".,;:!?")
+    trailing = raw_url[len(stripped_url) :]
     try:
-        parsed = urlparse(raw_url)
+        parsed = urlparse(stripped_url)
         if not parsed.netloc:
-            return "[LINK]"
-        path = parsed.path if len(parsed.path) <= 40 else parsed.path[:40] + "..."
-        return f"{parsed.scheme}://{parsed.netloc}{path}"
+            return "[LINK]" + trailing
+        path = (
+            parsed.path
+            if len(parsed.path) <= _MAX_URL_PATH_CHARS
+            else parsed.path[:_MAX_URL_PATH_CHARS] + "..."
+        )
+        safe_params = [
+            (k, v)
+            for k, v in parse_qsl(parsed.query, keep_blank_values=False)
+            if k.lower() in _SAFE_URL_QUERY_PARAMS and len(v) <= 64 and "@" not in v
+        ]
+        query_str = f"?{urlencode(safe_params)}" if safe_params else ""
+        return f"{parsed.scheme}://{parsed.netloc}{path}{query_str}{trailing}"
     except ValueError:
-        return "[LINK]"
+        return "[LINK]" + trailing
 
 
 def strip_html(text: str) -> str:
