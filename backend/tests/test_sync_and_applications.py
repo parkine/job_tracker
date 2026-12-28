@@ -413,6 +413,29 @@ def test_manual_create_application_endpoint(test_client_and_session):
     assert client.post("/api/applications", json={"company": "Other Co", "role": "  "}).status_code == 422
 
 
+def test_delete_application_cascades_emails_and_handles_404(test_client_and_session):
+    client, session_factory = test_client_and_session
+    client.post("/api/sync-emails")
+
+    apps = client.get("/api/applications").json()
+    target = next(a for a in apps if a["company"] == "Northstar AI")
+    target_id = target["id"]
+    assert target["email_count"] == 2
+
+    del_resp = client.delete(f"/api/applications/{target_id}")
+    assert del_resp.status_code == 204
+
+    # Deleting again returns 404
+    assert client.delete(f"/api/applications/{target_id}").status_code == 404
+
+    # Application and its linked emails are removed
+    remaining_apps = client.get("/api/applications").json()
+    assert all(a["id"] != target_id for a in remaining_apps)
+    with session_factory() as db:
+        assert db.get(Application, target_id) is None
+        assert db.scalars(select(Email).where(Email.application_id == target_id)).all() == []
+
+
 def test_gmail_mcp_paginates_next_page_token_and_skips_synced_ids(monkeypatch):
     import json
     from backend.mcp_servers import gmail_mcp

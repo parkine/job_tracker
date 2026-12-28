@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -299,3 +299,21 @@ def merge_applications(
     )
     assert merged is not None
     return _to_application_response(merged)
+
+
+@router.delete("/{application_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_application(
+    application_id: int,
+    db: Session = Depends(get_db),
+) -> Response:
+    """Delete an application row and cascade-remove its linked emails and JD chunks."""
+    app = db.get(Application, application_id)
+    if app is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Application {application_id} not found.",
+        )
+
+    db.delete(app)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
