@@ -50,3 +50,21 @@ def test_sender_sanitization_and_domain_extraction():
     assert extract_sender_domain(sender) == "northstar-ai.example.com"
     sanitized = sanitize_sender(sender)
     assert sanitized == "Jane Recruiter <[REDACTED]@northstar-ai.example.com>"
+
+
+def test_sanitize_email_preserves_full_portal_uuid_path_and_safe_routing_params():
+    raw = (
+        "Track your application here: "
+        "https://jobs.smartrecruiters.com/my-applications/AcmeCorp3/"
+        "701568ce-8c2a-466e-9186-7ba04d6ea52b?dcr_ci=AcmeCorp3&token=secret999&utm_source=email."
+    )
+    cleaned = sanitize_email_text(raw)
+
+    expected_url = (
+        "https://jobs.smartrecruiters.com/my-applications/AcmeCorp3/"
+        "701568ce-8c2a-466e-9186-7ba04d6ea52b?dcr_ci=AcmeCorp3"
+    )
+    assert expected_url in cleaned
+    assert "secret999" not in cleaned
+    assert "utm_source" not in cleaned
+    assert "..." not in cleaned
