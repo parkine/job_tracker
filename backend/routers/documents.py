@@ -128,13 +128,17 @@ def assign_unassigned_document(
     filename: str,
     payload: DocumentAssignRequest,
     db: Session = Depends(get_db),
+    embedder: EmbeddingProvider = Depends(get_embedder),
+    settings: Settings = Depends(get_settings),
 ) -> DocumentAssignResponse:
-    """Manually link an unassigned PDF's chunks to an application_id."""
+    """Manually link an unassigned PDF's chunks to an application_id and backfill location/job_id."""
     try:
         return assign_document_to_application(
             db=db,
             filename=filename,
             application_id=payload.application_id,
+            settings=settings,
+            use_llm_fallback=isinstance(embedder, GeminiEmbedder),
         )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc

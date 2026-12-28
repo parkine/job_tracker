@@ -37,7 +37,15 @@ _SEPARATORS = ("\n\n", "\n", ". ", " ", "")
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 _LOCATION_LINE_RE = re.compile(
-    r"(?:^|\n)\s*(?:work(?:place)?\s+location|office\s+location|job\s+location|location)\s*[:\-]\s*([^\n;|]{2,120})",
+    r"(?:^|\n)\s*(?:primary\s+location|work(?:place)?\s+location|office\s+location|job\s+location|locations?)\s*[:\-]\s*([^\n;|]{2,120})",
+    re.IGNORECASE,
+)
+_JOB_ID_LINE_RE = re.compile(
+    r"\b(?:job\s*(?:requisition\s*)?(?:id|number|no\.?|code|#)|requisition\s*(?:id|number|no\.?|#)?|req\.?\s*(?:id|number|no\.?|#)|req\s*[:\-]|posting\s*(?:id|number|#)|position\s*(?:id|number|#)|reference\s*(?:id|number|code|#))\s*[:#\-]?\s*([A-Za-z0-9][A-Za-z0-9._\-]{1,40})",
+    re.IGNORECASE,
+)
+_FILENAME_JOB_ID_RE = re.compile(
+    r"(?<![A-Za-z0-9])((?:REQ|JR|R|JOB|POS)[-_]?\d{3,12})(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
 
@@ -46,33 +54,60 @@ def extract_location_heuristic(text: str) -> str | None:
     """Fast deterministic extraction for explicit 'Location: ...' header lines on JD Page 1."""
     if not text:
         return None
-    match = _LOCATION_LINE_RE.search(text[:3000])
+    match = _LOCATION_LINE_RE.search(text[:3500])
     if not match:
         return None
     cleaned = " ".join(match.group(1).strip().strip(".,").split())
     return cleaned[:255] if cleaned else None
 
 
-def extract_location_from_jd(
+def extract_job_id_heuristic(text: str, filename: str | None = None) -> str | None:
+    """Fast deterministic extraction for explicit Job/Requisition ID labels in JD text or filename."""
+    if text:
+        for match in _JOB_ID_LINE_RE.finditer(text[:3500]):
+            candidate = match.group(1).strip().strip(".,;:)]}")
+            if len(candidate) < 3 or not any(ch.isdigit() for ch in candidate):
+                continue
+            if candidate.isdigit() and len(candidate) == 4 and 1990 <= int(candidate) <= 2035:
+                continue
+            return candidate[:100]
+
+    if filename:
+        fname_match = _FILENAME_JOB_ID_RE.search(filename)
+        if fname_match:
+            return fname_match.group(1).strip()[:100]
+
+    return None
+
+
+def extract_jd_metadata(
     page1_text: str,
+    *,
+    filename: str | None = None,
     settings: Settings | None = None,
     use_llm_fallback: bool = True,
-) -> str | None:
-    """Extract workplace location from JD Page 1 via fast header regex, with optional Gemini fallback."""
-    heuristic = extract_location_heuristic(page1_text)
-    if heuristic:
-        return heuristic
+    client: genai.Client | None = None,
+) -> tuple[str | None, str | None]:
+    """Extract (location, job_id) from a JD excerpt via fast regex first, with single-call Gemini fallback."""
+    location = extract_location_heuristic(page1_text)
+    job_id = extract_job_id_heuristic(page1_text, filename=filename)
+    if location and job_id:
+        return location, job_id
 
     cfg = settings or get_settings()
-    if not use_llm_fallback or not cfg.gemini_api_key:
-        return None
+    if not use_llm_fallback or (client is None and not cfg.gemini_api_key):
+        return location, job_id
 
     try:
         system_prompt = load_prompt(cfg.jd_location_prompt_version, cfg.prompts_dir)
-        client = genai.Client(api_key=cfg.gemini_api_key)
-        response = client.models.generate_content(
+        active_client = client or genai.Client(api_key=cfg.gemini_api_key)
+        prompt_body = (
+            f"FILENAME: {filename or 'job_description.pdf'}\n\n"
+            f"JOB DESCRIPTION EXCERPT:\n{page1_text[:3500]}"
+        )
+        response = active_client.models.generate_content(
             model=cfg.gemini_primary_model,
-            contents=f"JOB DESCRIPTION EXCERPT:\n{page1_text[:3000]}",
+            contents=prompt_body,
             config=types.GenerateContentConfig(
                 system_instruction=system_prompt,
                 temperature=0.0,
@@ -81,14 +116,35 @@ def extract_location_from_jd(
             ),
         )
         parsed = getattr(response, "parsed", None)
+        extracted: JDLocationExtraction | None = None
         if isinstance(parsed, JDLocationExtraction):
-            return parsed.location
-        raw_json = getattr(response, "text", None)
-        if raw_json:
-            return JDLocationExtraction.model_validate_json(raw_json).location
+            extracted = parsed
+        else:
+            raw_json = getattr(response, "text", None)
+            if raw_json:
+                extracted = JDLocationExtraction.model_validate_json(raw_json)
+        if extracted is not None:
+            if not location and extracted.location:
+                location = extracted.location
+            if not job_id and extracted.job_id:
+                job_id = extracted.job_id
     except Exception as exc:
-        logger.warning("JD location LLM extraction skipped due to %s: %s", type(exc).__name__, exc)
-    return None
+        logger.warning("JD metadata LLM extraction skipped due to %s: %s", type(exc).__name__, exc)
+    return location, job_id
+
+
+def extract_location_from_jd(
+    page1_text: str,
+    settings: Settings | None = None,
+    use_llm_fallback: bool = True,
+) -> str | None:
+    """Extract workplace location from JD Page 1 via fast header regex, with optional Gemini fallback."""
+    location, _ = extract_jd_metadata(
+        page1_text,
+        settings=settings,
+        use_llm_fallback=use_llm_fallback,
+    )
+    return location
 
 
 class EmbeddingProvider(Protocol):
@@ -464,6 +520,7 @@ def ingest_jd_pdf_auto(
     confidence_score = 0.0
     reasoning = "No tracked applications exist yet; saved as unassigned for manual linking."
     extracted_location: str | None = None
+    extracted_job_id: str | None = None
 
     if candidates:
         exact_match = _find_exact_job_id_match(candidates, safe_name, page1_text)
@@ -471,6 +528,7 @@ def ingest_jd_pdf_auto(
             matched_app = exact_match
             match_method = "exact_job_id"
             confidence_score = 1.0
+            extracted_job_id = exact_match.job_id
             reasoning = (
                 f"Exact job_id match '{exact_match.job_id}' found on Page 1 "
                 f"for {exact_match.company} - {exact_match.role}."
@@ -482,6 +540,7 @@ def ingest_jd_pdf_auto(
             confidence_score = llm_result.confidence_score
             reasoning = llm_result.reasoning
             extracted_location = llm_result.location
+            extracted_job_id = llm_result.job_id
             if (
                 llm_result.matched_application_id is not None
                 and llm_result.matched_application_id in candidate_by_id
@@ -489,12 +548,17 @@ def ingest_jd_pdf_auto(
             ):
                 matched_app = candidate_by_id[llm_result.matched_application_id]
 
-    if not extracted_location:
-        extracted_location = extract_location_from_jd(
+    if not extracted_location or not extracted_job_id:
+        fallback_location, fallback_job_id = extract_jd_metadata(
             page1_text,
+            filename=safe_name,
             settings=cfg,
             use_llm_fallback=isinstance(active_embedder, GeminiEmbedder),
         )
+        if not extracted_location:
+            extracted_location = fallback_location
+        if not extracted_job_id:
+            extracted_job_id = fallback_job_id
 
     if matched_app is not None:
         # Auto-linked: replace prior jd_pdf chunks for this application.
@@ -516,18 +580,21 @@ def ingest_jd_pdf_auto(
                 )
             )
         matched_app.jd_filename = safe_name
-        if extracted_location:
+        if extracted_location and not matched_app.location:
             matched_app.location = extracted_location
+        if extracted_job_id and not matched_app.job_id:
+            matched_app.job_id = extracted_job_id
         matched_app.last_updated = _utcnow()
         db.commit()
 
         logger.info(
-            "Auto-linked JD PDF filename=%s application_id=%d method=%s confidence=%.2f location=%r",
+            "Auto-linked JD PDF filename=%s application_id=%d method=%s confidence=%.2f location=%r job_id=%r",
             safe_name,
             matched_app.id,
             match_method,
             confidence_score,
             extracted_location,
+            extracted_job_id,
         )
         return AutoJDUploadResponse(
             status="auto_linked",
@@ -542,6 +609,7 @@ def ingest_jd_pdf_auto(
             confidence_score=confidence_score,
             reasoning=reasoning,
             extracted_location=extracted_location,
+            extracted_job_id=extracted_job_id,
             preview=chunks[0][:240],
         )
 
@@ -586,6 +654,7 @@ def ingest_jd_pdf_auto(
         confidence_score=confidence_score,
         reasoning=reasoning,
         extracted_location=extracted_location,
+        extracted_job_id=extracted_job_id,
         preview=chunks[0][:240],
     )
 
@@ -621,19 +690,24 @@ def assign_document_to_application(
     db: Session,
     filename: str,
     application_id: int,
+    *,
+    settings: Settings | None = None,
+    use_llm_fallback: bool = True,
 ) -> DocumentAssignResponse:
-    """Manually link an unassigned PDF's chunks to a target application."""
+    """Manually link an unassigned PDF's chunks to a target application and backfill JD metadata."""
     safe_name = sanitize_filename(filename)
     app = db.get(Application, application_id)
     if app is None:
         raise LookupError(f"Application {application_id} not found.")
 
     unassigned_chunks = db.scalars(
-        select(DocumentChunk).where(
+        select(DocumentChunk)
+        .where(
             DocumentChunk.application_id.is_(None),
             DocumentChunk.source_type == "jd_pdf",
             DocumentChunk.filename == safe_name,
         )
+        .order_by(DocumentChunk.chunk_index.asc())
     ).all()
     if not unassigned_chunks:
         raise LookupError(f"No unassigned PDF chunks found for filename '{safe_name}'.")
@@ -655,19 +729,33 @@ def assign_document_to_application(
         .values(application_id=application_id)
     )
     app.jd_filename = safe_name
-    if not app.location and unassigned_chunks:
-        first_chunk = min(unassigned_chunks, key=lambda c: c.chunk_index)
-        extracted_loc = extract_location_heuristic(first_chunk.content)
-        if extracted_loc:
-            app.location = extracted_loc
+
+    extracted_location: str | None = None
+    extracted_job_id: str | None = None
+    if (not app.location or not app.job_id) and unassigned_chunks:
+        # Combine the top chunks (~Page 1+) so metadata outside the first 500 chars is still found.
+        excerpt = "\n\n".join(c.content for c in unassigned_chunks[:3])[:3500]
+        extracted_location, extracted_job_id = extract_jd_metadata(
+            excerpt,
+            filename=safe_name,
+            settings=settings,
+            use_llm_fallback=use_llm_fallback,
+        )
+        if not app.location and extracted_location:
+            app.location = extracted_location
+        if not app.job_id and extracted_job_id:
+            app.job_id = extracted_job_id
+
     app.last_updated = _utcnow()
     db.commit()
 
     logger.info(
-        "Manually assigned JD PDF filename=%s to application_id=%d (%d chunks)",
+        "Manually assigned JD PDF filename=%s to application_id=%d (%d chunks, location=%r, job_id=%r)",
         safe_name,
         application_id,
         len(unassigned_chunks),
+        extracted_location,
+        extracted_job_id,
     )
     return DocumentAssignResponse(
         filename=safe_name,
@@ -675,6 +763,8 @@ def assign_document_to_application(
         company=app.company,
         role=app.role,
         chunks_linked=len(unassigned_chunks),
+        extracted_location=extracted_location,
+        extracted_job_id=extracted_job_id,
     )
 
 
@@ -736,8 +826,9 @@ def ingest_jd_pdf(
                 f"Invalid embedding dimensionality: expected {cfg.rag_embedding_dims}, got {len(vec)}."
             )
 
-    extracted_location = extract_location_from_jd(
+    extracted_location, extracted_job_id = extract_jd_metadata(
         page1_text,
+        filename=safe_name,
         settings=cfg,
         use_llm_fallback=isinstance(active_embedder, GeminiEmbedder),
     )
@@ -763,18 +854,21 @@ def ingest_jd_pdf(
         )
 
     app.jd_filename = safe_name
-    if extracted_location:
+    if extracted_location and not app.location:
         app.location = extracted_location
+    if extracted_job_id and not app.job_id:
+        app.job_id = extracted_job_id
     app.last_updated = _utcnow()
     db.commit()
 
     logger.info(
-        "Ingested JD PDF application_id=%d filename=%s pages=%d chunks=%d location=%r",
+        "Ingested JD PDF application_id=%d filename=%s pages=%d chunks=%d location=%r job_id=%r",
         application_id,
         safe_name,
         page_count,
         len(chunks),
         extracted_location,
+        extracted_job_id,
     )
 
     return JDUploadResponse(
@@ -786,6 +880,7 @@ def ingest_jd_pdf(
         chunk_count=len(chunks),
         embedding_dimensions=cfg.rag_embedding_dims,
         extracted_location=extracted_location,
+        extracted_job_id=extracted_job_id,
         preview=chunks[0][:240],
     )
 
