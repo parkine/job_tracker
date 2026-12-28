@@ -63,6 +63,28 @@ def init_db(target_engine=None) -> None:
                     "ALTER TABLE applications ADD COLUMN IF NOT EXISTS memo TEXT"
                 )
             )
+            conn.execute(
+                text(
+                    "ALTER TABLE applications DROP CONSTRAINT IF EXISTS applications_company_role_key"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE applications DROP CONSTRAINT IF EXISTS uq_applications_company_role"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_applications_company_role_no_job_id "
+                    "ON applications (company, role) WHERE job_id IS NULL"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_applications_company_role_with_job_id "
+                    "ON applications (company, role, job_id) WHERE job_id IS NOT NULL"
+                )
+            )
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -13,11 +13,12 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     TypeDecorator,
-    UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -48,7 +49,23 @@ class EmbeddingVector(TypeDecorator):
 class Application(Base):
     __tablename__ = "applications"
     __table_args__ = (
-        UniqueConstraint("company", "role", name="uq_applications_company_role"),
+        Index(
+            "uq_applications_company_role_no_job_id",
+            "company",
+            "role",
+            unique=True,
+            sqlite_where=text("job_id IS NULL"),
+            postgresql_where=text("job_id IS NULL"),
+        ),
+        Index(
+            "uq_applications_company_role_with_job_id",
+            "company",
+            "role",
+            "job_id",
+            unique=True,
+            sqlite_where=text("job_id IS NOT NULL"),
+            postgresql_where=text("job_id IS NOT NULL"),
+        ),
         CheckConstraint(
             "status IN ('Applied', 'Assessment', 'Interview', 'Rejected', 'Declined', 'Offer', 'Needs Review')",
             name="ck_applications_status",

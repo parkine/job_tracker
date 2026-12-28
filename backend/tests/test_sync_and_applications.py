@@ -401,12 +401,36 @@ def test_manual_create_application_endpoint(test_client_and_session):
     assert created["location"] == "Remote (US)"
     assert created["portal_url"] == "https://careers.summit-ai.example.com/status"
 
-    # Duplicate (company, role) returns 409 Conflict
+    # Duplicate (company, role, job_id) returns 409 Conflict
     dup_resp = client.post(
         "/api/applications",
-        json={"company": "Summit AI", "role": "Applied AI Engineer"},
+        json={"company": "Summit AI", "role": "Applied AI Engineer", "job_id": "SUM-101"},
     )
     assert dup_resp.status_code == 409
+
+    # Same (company, role) with a DIFFERENT job_id succeeds (distinct requisition)
+    distinct_req_resp = client.post(
+        "/api/applications",
+        json={"company": "Summit AI", "role": "Applied AI Engineer", "job_id": "SUM-102"},
+    )
+    assert distinct_req_resp.status_code == 201
+    assert distinct_req_resp.json()["job_id"] == "SUM-102"
+
+    # Duplicate ID-less (company, role) returns 409 Conflict
+    assert (
+        client.post(
+            "/api/applications",
+            json={"company": "Summit AI", "role": "Applied AI Engineer"},
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/api/applications",
+            json={"company": "Summit AI", "role": "Applied AI Engineer"},
+        ).status_code
+        == 409
+    )
 
     # Invalid URL scheme returns 422
     bad_url = client.post(
@@ -578,3 +602,233 @@ def test_incremental_batch_sync_walks_through_all_emails(monkeypatch):
     finally:
         app.dependency_overrides.clear()
         Base.metadata.drop_all(bind=engine)
+
+
+def test_same_company_and_role_split_by_distinct_job_ids_and_grouped_without_id(
+    test_client_and_session,
+):
+    client, _ = test_client_and_session
+
+    emails = [
+        RawEmail(
+            gmail_id="req_32079_applied",
+            subject="Application Received: Summer Associate Internship (Data Scientist) - 32079",
+            sender="Harbor Credit Union <careers@harborcu.example.com>",
+            received_at=datetime(2026, 12, 10, 10, 0, 0),
+            body="Thanks for applying to requisition 32079.",
+        ),
+        RawEmail(
+            gmail_id="req_32081_applied",
+            subject="Application Received: Summer Associate Internship (Data Scientist) - 32081",
+            sender="Harbor Credit Union <careers@harborcu.example.com>",
+            received_at=datetime(2026, 12, 11, 10, 0, 0),
+            body="Thanks for applying to requisition 32081.",
+        ),
+        RawEmail(
+            gmail_id="req_32079_rejected",
+            subject="Application Update: Summer Associate Internship (Data Scientist) - 32079",
+            sender="Harbor Credit Union <careers@harborcu.example.com>",
+            received_at=datetime(2026, 12, 15, 10, 0, 0),
+            body="We will not move forward for requisition 32079.",
+        ),
+        RawEmail(
+            gmail_id="noid_applied_1",
+            subject="Application Received: Data Science Intern",
+            sender="Harbor Credit Union <careers@harborcu.example.com>",
+            received_at=datetime(2026, 12, 12, 10, 0, 0),
+            body="Thanks for applying to Data Science Intern.",
+        ),
+        RawEmail(
+            gmail_id="noid_assessment_2",
+            subject="Assessment Invite: Data Science Intern",
+            sender="Harbor Credit Union <careers@harborcu.example.com>",
+            received_at=datetime(2026, 12, 14, 10, 0, 0),
+            body="Please complete the assessment for Data Science Intern.",
+        ),
+    ]
+    extractions = {
+        "req_32079_applied": EmailExtraction(
+            company="Harbor Credit Union",
+            role="Summer Associate Internship (Data Scientist)",
+            job_id="32079",
+            category="Applied",
+            confidence_score=0.95,
+            reasoning="Applied to 32079.",
+        ),
+        "req_32081_applied": EmailExtraction(
+            company="Harbor Credit Union",
+            role="Summer Associate Internship (Data Scientist)",
+            job_id="32081",
+            category="Applied",
+            confidence_score=0.95,
+            reasoning="Applied to 32081.",
+        ),
+        "req_32079_rejected": EmailExtraction(
+            company="Harbor Credit Union",
+            role="Summer Associate Internship (Data Scientist)",
+            job_id="32079",
+            category="Rejected",
+            confidence_score=0.96,
+            reasoning="Rejected for 32079.",
+        ),
+        "noid_applied_1": EmailExtraction(
+            company="Harbor Credit Union",
+            role="Data Science Intern",
+            job_id=None,
+            category="Applied",
+            confidence_score=0.92,
+            reasoning="Applied without job ID.",
+        ),
+        "noid_assessment_2": EmailExtraction(
+            company="Harbor Credit Union",
+            role="Data Science Intern",
+            job_id=None,
+            category="Assessment",
+            confidence_score=0.93,
+            reasoning="Assessment without job ID.",
+        ),
+    }
+
+    app.dependency_overrides[get_mcp_client] = lambda: FakeMCPClient(emails)
+    app.dependency_overrides[get_email_extractor] = lambda: FakeEmailExtractor(extractions)
+
+    resp = client.post("/api/sync-emails", json={"max_results": 10})
+    assert resp.status_code == 200
+    assert resp.json()["processed"] == 5
+
+    apps = client.get("/api/applications").json()
+    assert len(apps) == 3
+
+    by_key = {(a["role"], a["job_id"]): a for a in apps}
+    app_32079 = by_key[("Summer Associate Internship (Data Scientist)", "32079")]
+    app_32081 = by_key[("Summer Associate Internship (Data Scientist)", "32081")]
+    app_noid = by_key[("Data Science Intern", None)]
+
+    assert app_32079["status"] == "Rejected"
+    assert app_32079["email_count"] == 2
+    assert app_32081["status"] == "Applied"
+    assert app_32081["email_count"] == 1
+    assert app_noid["status"] == "Assessment"
+    assert app_noid["email_count"] == 2
+
+
+def test_gmail_mcp_expands_stacked_thread_messages_and_skips_sent(monkeypatch):
+    import json
+    from backend.mcp_servers import gmail_mcp
+
+    fetched_get_ids: list[str] = []
+
+    class FakeExec:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def execute(self):
+            return self._payload
+
+    class FakeThreads:
+        def list(self, **kwargs):
+            return FakeExec({"threads": [{"id": "thread_stacked"}]})
+
+        def get(self, *, userId, id, format, fields=None):
+            return FakeExec(
+                {
+                    "id": id,
+                    "messages": [
+                        {"id": "m_1", "labelIds": ["INBOX", "Label_job"]},
+                        {"id": "m_2", "labelIds": ["INBOX", "CATEGORY_PERSONAL"]},
+                        {"id": "m_3", "labelIds": ["INBOX", "CATEGORY_PERSONAL"]},
+                        {"id": "m_sent", "labelIds": ["SENT"]},
+                    ],
+                }
+            )
+
+    class FakeMessages:
+        def get(self, *, userId, id, format):
+            fetched_get_ids.append(id)
+            return FakeExec(
+                {
+                    "id": id,
+                    "internalDate": "1765809000000",
+                    "snippet": f"Body for {id}",
+                    "payload": {
+                        "headers": [
+                            {"name": "Subject", "value": f"Subject {id}"},
+                            {"name": "From", "value": "careers@example.com"},
+                        ],
+                        "body": {},
+                    },
+                }
+            )
+
+    fake_users = type(
+        "U",
+        (),
+        {"threads": lambda self: FakeThreads(), "messages": lambda self: FakeMessages()},
+    )()
+    fake_service = type("FakeService", (), {"users": lambda self: fake_users})()
+    monkeypatch.setattr(gmail_mcp, "_load_gmail_service", lambda: fake_service)
+
+    raw_json = gmail_mcp.search_emails(query="label:job", max_results=10, skip_ids=["m_1"])
+    data = json.loads(raw_json)
+    assert data["total_matched"] == 3
+    assert data["skipped_existing"] == 1
+    assert data["remaining_unsynced"] == 0
+    assert fetched_get_ids == ["m_2", "m_3"]
+
+
+def test_company_name_normalization_merges_punctuation_and_suffix_variants(test_client_and_session):
+    from backend.services.sync_service import _companies_match
+
+    assert _companies_match("Papa John's", "Papa Johns")
+    assert _companies_match("Papa John’s International, Inc.", "Papa Johns")
+    assert _companies_match("Harbor Credit Union", "Harbor Credit Union LLC")
+    assert _companies_match("Navy Federal", "Navy Federal Credit Union")
+    assert _companies_match("7-Eleven", "7 Eleven")
+    assert not _companies_match("Stripe", "Northstar AI")
+    assert not _companies_match("AI", "Airbnb")
+
+    client, _ = test_client_and_session
+    emails = [
+        RawEmail(
+            gmail_id="pj_1",
+            subject="Thank you for applying - Data Analyst Intern",
+            sender="Papa John's <careers@papajohns.example.com>",
+            received_at=datetime(2026, 12, 10, 9, 0, 0),
+            body="Thanks for applying to Papa John's for Data Analyst Intern.",
+        ),
+        RawEmail(
+            gmail_id="pj_2",
+            subject="Update on your application - Data Analyst Intern",
+            sender="Papa Johns <careers@papajohns.example.com>",
+            received_at=datetime(2026, 12, 14, 9, 0, 0),
+            body="Update from Papa Johns regarding Data Analyst Intern: not moving forward.",
+        ),
+    ]
+    extractions = {
+        "pj_1": EmailExtraction(
+            company="Papa John's",
+            role="Data Analyst Intern",
+            job_id=None,
+            category="Applied",
+            confidence_score=0.95,
+            reasoning="Applied to Papa John's.",
+        ),
+        "pj_2": EmailExtraction(
+            company="Papa Johns",
+            role="Data Analyst Intern",
+            job_id=None,
+            category="Rejected",
+            confidence_score=0.96,
+            reasoning="Rejected by Papa Johns.",
+        ),
+    }
+
+    app.dependency_overrides[get_mcp_client] = lambda: FakeMCPClient(emails)
+    app.dependency_overrides[get_email_extractor] = lambda: FakeEmailExtractor(extractions)
+
+    resp = client.post("/api/sync-emails", json={"max_results": 10})
+    assert resp.status_code == 200
+    apps = client.get("/api/applications").json()
+    assert len(apps) == 1
+    assert apps[0]["status"] == "Rejected"
+    assert apps[0]["email_count"] == 2

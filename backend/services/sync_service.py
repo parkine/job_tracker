@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.config import Settings, get_settings
@@ -38,46 +39,99 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+_LEGAL_SUFFIXES = frozenset(
+    {"inc", "llc", "ltd", "corp", "corporation", "co", "company", "plc", "lp", "llp"}
+)
+
+
 def _normalize_label(value: str) -> str:
     return " ".join(value.strip().split())
+
+
+def _company_tokens(name: str) -> list[str]:
+    """Normalize company name into lowercase alphanumeric tokens, stripping apostrophes & legal suffixes."""
+    cleaned = name.lower().replace("’", "'").replace("‘", "'")
+    # Remove apostrophes inside words so "Papa John's" and "Papa Johns" both tokenize as ["papa", "johns"].
+    cleaned = cleaned.replace("'", "")
+    tokens = re.findall(r"[a-z0-9]+", cleaned)
+    while len(tokens) > 1 and tokens[-1] in _LEGAL_SUFFIXES:
+        tokens.pop()
+    return tokens
+
+
+def _companies_match(name_a: str, name_b: str) -> bool:
+    """Return True when two employer names refer to the same company despite punctuation/suffix variants."""
+    tokens_a = _company_tokens(name_a)
+    tokens_b = _company_tokens(name_b)
+    if not tokens_a or not tokens_b:
+        return name_a.strip().lower() == name_b.strip().lower()
+
+    # Exact match after punctuation/apostrophe/legal-suffix normalization
+    # (e.g., "Papa John's" == "Papa Johns", "7-Eleven" == "7 Eleven", "Acme, Inc." == "Acme").
+    if "".join(tokens_a) == "".join(tokens_b):
+        return True
+
+    # Whole-token prefix match when shorter name is sufficiently specific
+    # (e.g., "Navy Federal" -> "Navy Federal Credit Union", "Barracuda" -> "Barracuda Networks").
+    shorter, longer = (tokens_a, tokens_b) if len(tokens_a) <= len(tokens_b) else (tokens_b, tokens_a)
+    if longer[: len(shorter)] == shorter:
+        if len(shorter) >= 2 or len(shorter[0]) >= 6:
+            return True
+
+    return False
 
 
 def _find_matching_application(db: Session, extraction: EmailExtraction) -> Application | None:
     company = _normalize_label(extraction.company)
     role = _normalize_label(extraction.role)
+    role_lower = role.lower()
+    incoming_job_id = extraction.job_id.strip() if extraction.job_id else None
 
-    # 1. Exact job_id match first (when provided and company aligns).
-    if extraction.job_id:
-        by_job_id = db.scalar(
-            select(Application).where(
-                func.lower(Application.job_id) == extraction.job_id.strip().lower(),
-                func.lower(Application.company) == company.lower(),
+    all_apps = list(
+        db.scalars(
+            select(Application).order_by(
+                Application.job_id.is_(None).desc(),
+                Application.last_updated.desc(),
+                Application.id.desc(),
             )
-        )
-        if by_job_id is not None:
-            return by_job_id
-
-    # 2. Case-insensitive (company, role) match matching UNIQUE(company, role).
-    by_company_role = db.scalar(
-        select(Application).where(
-            func.lower(Application.company) == company.lower(),
-            func.lower(Application.role) == role.lower(),
-        )
+        ).all()
     )
-    if by_company_role is not None:
-        return by_company_role
+    company_apps = [app for app in all_apps if _companies_match(app.company, company)]
+
+    # 1. Incoming email carries an explicit job_id:
+    #    - Match existing row with the same (company, job_id), OR
+    #    - Claim an existing ID-less row with the same (company, role) (or role='Unknown'), OR
+    #    - Otherwise return None so distinct requisitions with the same title become separate rows.
+    if incoming_job_id:
+        incoming_id_lower = incoming_job_id.lower()
+        for app in company_apps:
+            if app.job_id and app.job_id.strip().lower() == incoming_id_lower:
+                return app
+
+        for app in company_apps:
+            if app.job_id is None and app.role.strip().lower() == role_lower:
+                return app
+
+        if role_lower != "unknown":
+            for app in company_apps:
+                if app.job_id is None and app.role.strip().lower() == "unknown":
+                    app.role = role
+                    return app
+
+        return None
+
+    # 2. Incoming email has NO job_id: group all ID-less emails for the same (company, role)
+    #    under a single application row (preferring an ID-less row if present, else most recent).
+    for app in company_apps:
+        if app.role.strip().lower() == role_lower:
+            return app
 
     # 3. If incoming email has a concrete role and an existing row for the same company has role='Unknown', upgrade it.
-    if role.lower() != "unknown":
-        unknown_role_app = db.scalar(
-            select(Application).where(
-                func.lower(Application.company) == company.lower(),
-                func.lower(Application.role) == "unknown",
-            )
-        )
-        if unknown_role_app is not None:
-            unknown_role_app.role = role
-            return unknown_role_app
+    if role_lower != "unknown":
+        for app in company_apps:
+            if app.role.strip().lower() == "unknown":
+                app.role = role
+                return app
 
     return None
 
