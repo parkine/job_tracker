@@ -40,6 +40,7 @@ export interface Application {
   jd_filename: string | null;
   portal_url: string | null;
   location: string | null;
+  memo: string | null;
   last_updated: string;
   needs_review: boolean;
   email_count: number;
@@ -58,6 +59,7 @@ export interface ApplicationCreate {
   assessment_deadline?: string | null;
   portal_url?: string | null;
   location?: string | null;
+  memo?: string | null;
 }
 
 export interface ApplicationUpdate {
@@ -72,6 +74,7 @@ export interface ApplicationUpdate {
   assessment_deadline?: string | null;
   portal_url?: string | null;
   location?: string | null;
+  memo?: string | null;
   mark_reviewed?: boolean;
 }
 

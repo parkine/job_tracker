@@ -24,6 +24,7 @@ export interface ApplicationFormValues {
   salaryMin: string;
   salaryMax: string;
   salarySource: SalarySource;
+  memo: string;
 }
 
 interface ApplicationFormFieldsProps {
@@ -182,6 +183,17 @@ export function ApplicationFormFields({
             ))}
           </select>
         </div>
+      </div>
+
+      <div>
+        <label className="block text-xs font-medium text-slate-700">Memo / Notes (optional)</label>
+        <textarea
+          rows={3}
+          value={values.memo}
+          onChange={(e) => onChange("memo", e.target.value)}
+          placeholder="Add referral details, recruiter contact notes, interview prep reminders..."
+          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
       </div>
     </div>
   );

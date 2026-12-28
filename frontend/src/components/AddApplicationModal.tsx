@@ -31,6 +31,7 @@ export function AddApplicationModal({ onClose, onCreate }: AddApplicationModalPr
     salaryMin: "",
     salaryMax: "",
     salarySource: "None",
+    memo: "",
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +62,7 @@ export function AddApplicationModal({ onClose, onCreate }: AddApplicationModalPr
         salary_min: Number.isFinite(parsedMin) ? parsedMin : null,
         salary_max: Number.isFinite(parsedMax) ? parsedMax : null,
         salary_source: values.salarySource,
+        memo: values.memo.trim() || null,
       };
       await onCreate(payload);
       onClose();

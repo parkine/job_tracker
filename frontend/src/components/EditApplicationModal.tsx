@@ -34,6 +34,7 @@ export function EditApplicationModal({
     salaryMin: application.salary_min !== null ? String(application.salary_min) : "",
     salaryMax: application.salary_max !== null ? String(application.salary_max) : "",
     salarySource: application.salary_source,
+    memo: application.memo ?? "",
   });
   const [markReviewed, setMarkReviewed] = useState(application.needs_review);
   const [mergeTargetId, setMergeTargetId] = useState<number | null>(null);
@@ -126,6 +127,7 @@ export function EditApplicationModal({
         salary_source: values.salarySource,
         portal_url: values.portalUrl.trim() || null,
         location: values.location.trim() || null,
+        memo: values.memo.trim() || null,
         mark_reviewed: markReviewed,
       };
       await onSave(application.id, payload);
@@ -324,62 +326,65 @@ export function EditApplicationModal({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4">
-            <div>
-              {confirmingDelete ? (
-                <div className="flex flex-wrap items-center gap-2">
+          <div className="space-y-2 border-t border-slate-200 pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {confirmingDelete ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={deleting || saving || merging}
+                      onClick={() => void handleDeleteClick()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {deleting ? "Deleting..." : "Confirm Delete"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => setConfirmingDelete(false)}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                    >
+                      Keep
+                    </button>
+                  </>
+                ) : (
                   <button
                     type="button"
-                    disabled={deleting || saving || merging}
-                    onClick={() => void handleDeleteClick()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+                    disabled={saving || merging}
+                    onClick={() => setConfirmingDelete(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    {deleting ? "Deleting..." : "Confirm Delete"}
+                    Delete Row
                   </button>
-                  <button
-                    type="button"
-                    disabled={deleting}
-                    onClick={() => setConfirmingDelete(false)}
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                  >
-                    Keep
-                  </button>
-                  {application.email_count > 0 && (
-                    <span className="text-[11px] text-rose-600">
-                      Removes linked emails too (unlabel in Gmail to avoid re-sync).
-                    </span>
-                  )}
-                </div>
-              ) : (
+                )}
+              </div>
+
+              <div className="ml-auto flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  disabled={saving || merging}
-                  onClick={() => setConfirmingDelete(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                  onClick={onClose}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete Row
+                  Cancel
                 </button>
-              )}
+                <button
+                  type="submit"
+                  disabled={saving || deleting || merging}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {saving ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving || deleting || merging}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-              >
-                {saving ? "Saving..." : "Save Changes"}
-              </button>
-            </div>
+            {confirmingDelete && application.email_count > 0 && (
+              <p className="text-[11px] text-rose-600">
+                Removes linked emails too (unlabel in Gmail to avoid re-syncing them).
+              </p>
+            )}
           </div>
         </form>
       </div>
