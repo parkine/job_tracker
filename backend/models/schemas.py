@@ -460,6 +460,32 @@ class UnassignedDocumentResponse(BaseModel):
     preview: str
 
 
+class JDDocumentChunkResponse(BaseModel):
+    """Single indexed text chunk belonging to a stored JD document."""
+
+    chunk_index: int
+    content: str
+
+
+class JDDocumentResponse(BaseModel):
+    """Full readable JD document reconstructed from stored pgvector chunks."""
+
+    filename: str
+    application_id: Optional[int] = None
+    company: Optional[str] = None
+    role: Optional[str] = None
+    job_id: Optional[str] = None
+    status: Optional[ApplicationStatus] = None
+    location: Optional[str] = None
+    salary_min: Optional[int] = None
+    salary_max: Optional[int] = None
+    salary_source: Optional[SalarySource] = None
+    chunk_count: int
+    preview: str
+    full_text: str
+    chunks: list[JDDocumentChunkResponse] = Field(default_factory=list)
+
+
 class DocumentAssignRequest(BaseModel):
     """Request body for PATCH /api/documents/{filename}/assign."""
 

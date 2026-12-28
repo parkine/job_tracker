@@ -92,7 +92,7 @@ docker compose up --build
 
 ### 3. Local Development Commands
 ```bash
-# Run backend unit & API tests (43 tests)
+# Run backend unit & API tests (53 tests)
 pytest backend/tests -v
 
 # Run frontend dev server with hot reload (proxies /api -> localhost:8000)
@@ -119,6 +119,7 @@ python evals/run_evals.py
 | `PATCH` | `/api/emails/{id}` | Reassign a fetched email to another application and/or update its category & review status |
 | `POST` | `/api/applications/{id}/upload-jd` | Manual row-level JD PDF upload, recursive chunking, and 768-dim `pgvector` indexing |
 | `POST` | `/api/upload-jd-auto` | Global JD PDF upload: exact `job_id` match first, LLM fallback (`>= 0.85` auto-link vs unassigned) |
+| `GET` | `/api/documents` | List all uploaded JD PDFs (linked & unassigned) with stitched full text and RAG chunks (`?search=`) |
 | `GET` | `/api/documents/unassigned` | List unassigned JD PDFs (`application_id IS NULL`) awaiting dropdown linking |
 | `PATCH` | `/api/documents/{filename}/assign` | Link an unassigned PDF's embedded chunks to an `application_id` |
 | `POST` | `/api/chat` | Hybrid SQL + Vector RAG assistant returning `{ answer, citations, tools_used, model_name, latency_ms }` |
