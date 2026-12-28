@@ -16,7 +16,12 @@ from backend.models.db_models import Application, DocumentChunk
 from backend.models.schemas import JDLocationExtraction, JDMatchResult
 from backend.routers.documents import get_embedder, get_jd_matcher
 from backend.services.extraction import load_prompt
-from backend.services.rag import extract_jd_metadata, extract_job_id_heuristic
+from backend.services.rag import (
+    extract_compensation_snippets,
+    extract_jd_metadata,
+    extract_job_id_heuristic,
+    extract_salary_heuristic,
+)
 from backend.tests.test_pdf_rag import DeterministicBagOfWordsEmbedder, _build_minimal_pdf
 
 
@@ -250,24 +255,66 @@ def test_extract_job_id_heuristic_and_llm_metadata_fallback():
     assert extract_job_id_heuristic("Job ID: Available immediately") is None
     assert extract_job_id_heuristic("No ID in body", filename="Acme_REQ-99421_JD.pdf") == "REQ-99421"
 
-    # LLM fallback fills prose location and job_id when regex heuristics miss.
+    # LLM fallback fills prose location, job_id, and last-page compensation snippets.
+    captured_contents: list[str] = []
+
     class FakeModels:
         def generate_content(self, *, model, contents, config):
+            captured_contents.append(contents)
             return SimpleNamespace(
                 parsed=JDLocationExtraction(
                     location="Boston, MA (Hybrid)",
                     job_id="R0055123",
+                    salary_min=38,
+                    salary_max=45,
                 )
             )
 
-    loc, jid = extract_jd_metadata(
-        "Join our robotics team in our downtown Boston office three days a week.",
+    page1 = "Join our robotics team in our downtown Boston office three days a week."
+    full_doc = (
+        page1
+        + "\n\n"
+        + ("Detailed role responsibilities and qualifications. " * 80)
+        + "\n\nPay Transparency: Anticipated hourly rate for interns is $38.00 to $45.00 per hour."
+    )
+    meta = extract_jd_metadata(
+        page1,
+        full_text=full_doc,
         filename="robotics_intern.pdf",
         use_llm_fallback=True,
         client=SimpleNamespace(models=FakeModels()),  # type: ignore[arg-type]
     )
-    assert loc == "Boston, MA (Hybrid)"
-    assert jid == "R0055123"
+    assert meta.location == "Boston, MA (Hybrid)"
+    assert meta.job_id == "R0055123"
+    assert meta.salary_min == 38
+    assert meta.salary_max == 45
+    assert len(captured_contents) == 1
+    assert "COMPENSATION SNIPPETS FROM FULL JD:" in captured_contents[0]
+    assert "$38.00 to $45.00" in captured_contents[0]
+
+
+def test_compensation_snippets_and_salary_heuristic():
+    # Ignores stipends/revenue without explicit pay range label and keeps raw hourly/annual numbers.
+    assert extract_salary_heuristic("We are a $5B company offering a $1,500 wellness stipend.") == (
+        None,
+        None,
+    )
+    assert extract_salary_heuristic("Pay Range: $35 - $45/hr depending on experience.") == (35, 45)
+    assert extract_salary_heuristic("Base Salary Range: $130,000 - $155,000 annually.") == (
+        130000,
+        155000,
+    )
+    assert extract_salary_heuristic("Compensation range: $120k to $140k") == (120000, 140000)
+
+    long_jd = (
+        "Page 1: Role overview and team mission.\n\n"
+        "We offer competitive compensation and great benefits.\n\n"
+        + ("Responsibilities include Python, SQL, and ML modeling. " * 60)
+        + "\n\nPay Transparency Notice: Base salary range for this role is $135,000 - $160,000."
+    )
+    snippets = extract_compensation_snippets(long_jd)
+    assert "$135,000 - $160,000" in snippets
+    assert "competitive compensation and great benefits" not in snippets
 
 
 def test_manual_assign_backfills_location_and_job_id_from_unassigned_chunks(auto_match_env):
@@ -281,11 +328,13 @@ def test_manual_assign_backfills_location_and_job_id_from_unassigned_chunks(auto
     )
     app.dependency_overrides[get_jd_matcher] = lambda: stub_matcher
 
-    # Put location and job_id after a long intro so they appear past chunk #1's first 500 chars.
+    # Put location/job_id mid-document and pay range on the final page (Page 3).
     filler = "We build scalable financial infrastructure and machine learning systems. " * 20
     pdf_bytes = _build_minimal_pdf(
         [
             f"Senior ML Engineer\n{filler}\nPrimary Location: Austin, TX (Hybrid)\nJob ID: JR-77890",
+            "Page 2: Core responsibilities, team collaboration, and engineering standards.",
+            "Page 3: Pay Transparency — Hourly Rate: $40 - $48/hr for qualified candidates.",
         ]
     )
     upload_resp = client.post(
@@ -295,7 +344,7 @@ def test_manual_assign_backfills_location_and_job_id_from_unassigned_chunks(auto
     assert upload_resp.status_code == 201
     assert upload_resp.json()["status"] == "unassigned"
 
-    # Manually assign to Stripe (which has location=None and job_id=None).
+    # Manually assign to Stripe (which has location=None, job_id=None, salary=None).
     assign_resp = client.patch(
         "/api/documents/preuploaded_jd.pdf/assign",
         json={"application_id": stripe_id},
@@ -304,12 +353,17 @@ def test_manual_assign_backfills_location_and_job_id_from_unassigned_chunks(auto
     body = assign_resp.json()
     assert body["extracted_location"] == "Austin, TX (Hybrid)"
     assert body["extracted_job_id"] == "JR-77890"
+    assert body["extracted_salary_min"] == 40
+    assert body["extracted_salary_max"] == 48
 
     with session_factory() as db:
         stripe_row = db.get(Application, stripe_id)
         assert stripe_row is not None
         assert stripe_row.location == "Austin, TX (Hybrid)"
         assert stripe_row.job_id == "JR-77890"
+        assert stripe_row.salary_min == 40
+        assert stripe_row.salary_max == 48
+        assert stripe_row.salary_source == "Company"
 
 
 def test_direct_upload_backfills_job_id_without_overwriting_existing(auto_match_env):

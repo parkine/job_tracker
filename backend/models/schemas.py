@@ -117,7 +117,7 @@ class JDMatchResult(BaseModel):
 
 
 class JDLocationExtraction(BaseModel):
-    """Structured output for extracting workplace location and job ID from a JD PDF."""
+    """Structured output for extracting workplace location, job ID, and salary from a JD PDF."""
 
     location: Optional[str] = Field(
         None,
@@ -129,6 +129,16 @@ class JDLocationExtraction(BaseModel):
         max_length=100,
         description="Explicit job/requisition/posting ID from the JD, e.g. 'REQ-88421' or 'JR-2026-104', or null if not stated",
     )
+    salary_min: Optional[int] = Field(
+        None,
+        ge=0,
+        description="Minimum stated base salary or hourly rate as integer USD as-is (e.g. 130000 or 35), or null",
+    )
+    salary_max: Optional[int] = Field(
+        None,
+        ge=0,
+        description="Maximum stated base salary or hourly rate as integer USD as-is (e.g. 155000 or 45), or null",
+    )
 
     @field_validator("location", "job_id", mode="before")
     @classmethod
@@ -137,6 +147,20 @@ class JDLocationExtraction(BaseModel):
             return None
         cleaned = " ".join(str(value).strip().split())
         return cleaned or None
+
+    @model_validator(mode="after")
+    def normalize_jd_salary(self) -> "JDLocationExtraction":
+        if self.salary_min is not None and self.salary_max is None:
+            self.salary_max = self.salary_min
+        if self.salary_max is not None and self.salary_min is None:
+            self.salary_min = self.salary_max
+        if (
+            self.salary_min is not None
+            and self.salary_max is not None
+            and self.salary_min > self.salary_max
+        ):
+            self.salary_min, self.salary_max = self.salary_max, self.salary_min
+        return self
 
 
 class RawEmail(BaseModel):
@@ -386,6 +410,8 @@ class JDUploadResponse(BaseModel):
     embedding_dimensions: int
     extracted_location: Optional[str] = None
     extracted_job_id: Optional[str] = None
+    extracted_salary_min: Optional[int] = None
+    extracted_salary_max: Optional[int] = None
     preview: str
 
 
@@ -405,6 +431,8 @@ class AutoJDUploadResponse(BaseModel):
     reasoning: str
     extracted_location: Optional[str] = None
     extracted_job_id: Optional[str] = None
+    extracted_salary_min: Optional[int] = None
+    extracted_salary_max: Optional[int] = None
     preview: str
 
 
@@ -432,6 +460,8 @@ class DocumentAssignResponse(BaseModel):
     chunks_linked: int
     extracted_location: Optional[str] = None
     extracted_job_id: Optional[str] = None
+    extracted_salary_min: Optional[int] = None
+    extracted_salary_max: Optional[int] = None
 
 
 class RetrievedChunk(BaseModel):
