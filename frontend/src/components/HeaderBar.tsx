@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import { Briefcase, FileUp, Mail, Plus, RefreshCw } from "lucide-react";
+import { Briefcase, FileUp, Plus, RefreshCw } from "lucide-react";
 import type { AppRoute } from "../App";
+import { PrimaryNav } from "./PrimaryNav";
 
 interface HeaderBarProps {
   activeRoute: AppRoute;
@@ -49,35 +50,7 @@ export function HeaderBar({
           </div>
         </div>
 
-        <nav
-          aria-label="Primary views"
-          className="inline-flex h-9 w-fit items-center self-center rounded-lg border border-slate-200 bg-slate-100 p-1 text-xs font-medium xl:justify-self-center"
-        >
-          <button
-            type="button"
-            onClick={() => onNavigate("/")}
-            className={`inline-flex h-full items-center justify-center gap-1.5 rounded-md px-3 leading-none transition ${
-              activeRoute === "/"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Briefcase className="h-3.5 w-3.5 shrink-0" />
-            <span>Applications</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate("/emails")}
-            className={`inline-flex h-full items-center justify-center gap-1.5 rounded-md px-3 leading-none transition ${
-              activeRoute === "/emails"
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Mail className="h-3.5 w-3.5 shrink-0" />
-            <span>Emails</span>
-          </button>
-        </nav>
+        <PrimaryNav activeRoute={activeRoute} onNavigate={onNavigate} />
 
         <div className="flex flex-wrap items-center gap-2 xl:justify-self-end">
           <input

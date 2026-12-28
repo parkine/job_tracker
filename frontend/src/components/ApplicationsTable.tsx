@@ -40,6 +40,7 @@ interface ApplicationsTableProps {
   onSearchChange: (q: string) => void;
   onEdit: (app: Application) => void;
   onUploadRowJd: (applicationId: number, file: File) => Promise<void>;
+  onViewJd: (applicationId: number) => void;
 }
 
 function formatDate(iso: string | null): string {
@@ -107,6 +108,7 @@ export function ApplicationsTable({
   onSearchChange,
   onEdit,
   onUploadRowJd,
+  onViewJd,
 }: ApplicationsTableProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadTargetId, setUploadTargetId] = useState<number | null>(null);
@@ -335,12 +337,15 @@ export function ApplicationsTable({
                     <td className="px-4 py-3.5 align-top text-xs">
                       <div className="flex min-w-0 flex-col gap-1">
                         {app.jd_filename ? (
-                          <span className="inline-flex max-w-full items-center gap-1 truncate text-emerald-700">
+                          <button
+                            type="button"
+                            onClick={() => onViewJd(app.id)}
+                            title={`Read ${app.jd_filename}`}
+                            className="inline-flex max-w-full items-center gap-1 truncate text-left text-emerald-700 hover:text-emerald-900 hover:underline"
+                          >
                             <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate" title={app.jd_filename}>
-                              {app.jd_filename}
-                            </span>
-                          </span>
+                            <span className="truncate">{app.jd_filename}</span>
+                          </button>
                         ) : (
                           <span className="text-slate-400">No JD uploaded</span>
                         )}

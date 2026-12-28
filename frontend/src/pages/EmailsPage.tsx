@@ -2,7 +2,6 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeftRight,
-  Briefcase,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -14,6 +13,7 @@ import {
 } from "lucide-react";
 import type { AppRoute } from "../App";
 import { fetchApplications, fetchEmails, updateEmail } from "../api";
+import { PrimaryNav } from "../components/PrimaryNav";
 import { ReassignEmailModal } from "../components/ReassignEmailModal";
 import { StatusBadge } from "../components/StatusBadge";
 import type { Application, EmailDetail, EmailUpdate } from "../types";
@@ -120,27 +120,7 @@ export function EmailsPage({ onNavigate }: EmailsPageProps) {
             </div>
           </div>
 
-          <nav
-            aria-label="Primary views"
-            className="inline-flex h-9 w-fit items-center self-center rounded-lg border border-slate-200 bg-slate-100 p-1 text-xs font-medium xl:justify-self-center"
-          >
-            <button
-              type="button"
-              onClick={() => onNavigate("/")}
-              className="inline-flex h-full items-center justify-center gap-1.5 rounded-md px-3 leading-none text-slate-600 transition hover:text-slate-900"
-            >
-              <Briefcase className="h-3.5 w-3.5 shrink-0" />
-              <span>Applications</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate("/emails")}
-              className="inline-flex h-full items-center justify-center gap-1.5 rounded-md bg-white px-3 leading-none text-slate-900 shadow-sm transition"
-            >
-              <Mail className="h-3.5 w-3.5 shrink-0" />
-              <span>Emails</span>
-            </button>
-          </nav>
+          <PrimaryNav activeRoute="/emails" onNavigate={onNavigate} />
 
           <div className="flex items-center gap-3 text-xs text-slate-600 xl:justify-self-end">
             <span className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium">

@@ -11,9 +11,10 @@ import { useJobTracker } from "../hooks/useJobTracker";
 
 interface DashboardPageProps {
   onNavigate: (route: AppRoute) => void;
+  onViewJd: (applicationId: number) => void;
 }
 
-export function DashboardPage({ onNavigate }: DashboardPageProps) {
+export function DashboardPage({ onNavigate, onViewJd }: DashboardPageProps) {
   const {
     applications,
     allApplications,
@@ -109,6 +110,7 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
               onSearchChange={setSearchQuery}
               onEdit={setEditingApp}
               onUploadRowJd={handleRowUploadJd}
+              onViewJd={onViewJd}
             />
           </div>
 
