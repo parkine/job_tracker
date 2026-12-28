@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import get_settings
 from backend.db.database import init_db
-from backend.routers import applications, chat, documents, sync
+from backend.routers import applications, chat, documents, emails, sync
 
 settings = get_settings()
 
@@ -46,6 +46,7 @@ app.add_middleware(
 
 app.include_router(sync.router)
 app.include_router(applications.router)
+app.include_router(emails.router)
 app.include_router(documents.router)
 app.include_router(chat.router)
 

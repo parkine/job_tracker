@@ -1,4 +1,5 @@
 import { CheckCircle2, XCircle } from "lucide-react";
+import type { AppRoute } from "../App";
 import { AddApplicationModal } from "../components/AddApplicationModal";
 import { ApplicationsTable } from "../components/ApplicationsTable";
 import { ChatPanel } from "../components/ChatPanel";
@@ -8,7 +9,11 @@ import { KpiStrip } from "../components/KpiStrip";
 import { UnassignedJdsBanner } from "../components/UnassignedJdsBanner";
 import { useJobTracker } from "../hooks/useJobTracker";
 
-export function DashboardPage() {
+interface DashboardPageProps {
+  onNavigate: (route: AppRoute) => void;
+}
+
+export function DashboardPage({ onNavigate }: DashboardPageProps) {
   const {
     applications,
     allApplications,
@@ -42,6 +47,8 @@ export function DashboardPage() {
   return (
     <div className="min-h-screen bg-slate-50">
       <HeaderBar
+        activeRoute="/"
+        onNavigate={onNavigate}
         syncing={syncing}
         autoUploading={autoUploading}
         onAddApplication={() => setCreateModalOpen(true)}
