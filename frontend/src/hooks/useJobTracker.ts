@@ -140,6 +140,15 @@ export function useJobTracker() {
       const extras: string[] = [];
       if (res.extracted_location) extras.push(`Location: ${res.extracted_location}`);
       if (res.extracted_job_id) extras.push(`Job ID: ${res.extracted_job_id}`);
+      if (res.extracted_salary_min != null) {
+        const fmt = (n: number) => (n >= 1000 ? `$${Math.round(n / 1000)}k` : `$${n}`);
+        const maxVal = res.extracted_salary_max ?? res.extracted_salary_min;
+        const pay =
+          res.extracted_salary_min === maxVal
+            ? fmt(res.extracted_salary_min)
+            : `${fmt(res.extracted_salary_min)}–${fmt(maxVal)}`;
+        extras.push(`Pay: ${pay}`);
+      }
       const suffix = extras.length > 0 ? ` (${extras.join(" · ")})` : "";
       setNotice({
         type: "success",
