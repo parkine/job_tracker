@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     rag_similarity_threshold: float = 0.25
 
     # Prompt versioning
-    extraction_prompt_version: str = "extraction_v1"
+    extraction_prompt_version: str = "extraction_v2"
     chat_prompt_version: str = "chat_agent_v1"
     jd_match_prompt_version: str = "jd_match_v1"
     jd_location_prompt_version: str = "jd_location_v1"
