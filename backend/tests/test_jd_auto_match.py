@@ -122,6 +122,7 @@ def test_upload_jd_auto_llm_high_confidence_links_application(auto_match_env):
             matched_application_id=stripe_id,
             confidence_score=0.93,
             reasoning="Page 1 clearly matches Stripe Senior ML Engineer.",
+            location="San Francisco, CA (Hybrid)",
         )
     )
     app.dependency_overrides[get_jd_matcher] = lambda: stub_matcher
@@ -141,11 +142,13 @@ def test_upload_jd_auto_llm_high_confidence_links_application(auto_match_env):
     assert body["match_method"] == "llm_match"
     assert body["matched_application_id"] == stripe_id
     assert body["confidence_score"] == 0.93
+    assert body["extracted_location"] == "San Francisco, CA (Hybrid)"
     assert stub_matcher.call_count == 1
 
     with session_factory() as db:
         stripe_row = db.get(Application, stripe_id)
         assert stripe_row is not None and stripe_row.jd_filename == "stripe_ml.pdf"
+        assert stripe_row.location == "San Francisco, CA (Hybrid)"
 
 
 def test_upload_jd_auto_low_confidence_saves_unassigned_and_manual_assign_links(auto_match_env):

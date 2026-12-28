@@ -257,7 +257,7 @@ def test_upload_jd_writes_768_dim_vectors_and_replaces_prior_jd_chunks(rag_clien
     # Re-upload v2: should replace v1 jd_pdf chunks while keeping the email chunk intact.
     pdf_v2 = _build_minimal_pdf(
         [
-            "Northstar AI Job Description v2.\nRequires Python, FastAPI, pgvector, and Gemini API.",
+            "Northstar AI Job Description v2.\nLocation: Seattle, WA (Hybrid)\nRequires Python, FastAPI, pgvector, and Gemini API.",
             "Benefits include hybrid schedule, 401k match, and annual AI research budget.",
         ]
     )
@@ -269,11 +269,13 @@ def test_upload_jd_writes_768_dim_vectors_and_replaces_prior_jd_chunks(rag_clien
     data2 = resp2.json()
     assert data2["filename"] == "northstar_jd_v2.pdf"
     assert data2["page_count"] == 2
+    assert data2["extracted_location"] == "Seattle, WA (Hybrid)"
 
     with session_factory() as db:
         app_row = db.get(Application, northstar_id)
         assert app_row is not None
         assert app_row.jd_filename == "northstar_jd_v2.pdf"
+        assert app_row.location == "Seattle, WA (Hybrid)"
 
         jd_chunks = db.scalars(
             select(DocumentChunk).where(
