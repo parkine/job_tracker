@@ -40,6 +40,7 @@ def _to_application_response(app: Application) -> ApplicationResponse:
         jd_filename=app.jd_filename,
         portal_url=app.portal_url,
         location=app.location,
+        memo=app.memo,
         last_updated=app.last_updated,
         needs_review=(app.status == "Needs Review" or has_flagged_email),
         email_count=len(emails),
@@ -85,6 +86,7 @@ def list_applications(
                 Application.role.ilike(pattern),
                 Application.job_id.ilike(pattern),
                 Application.location.ilike(pattern),
+                Application.memo.ilike(pattern),
             )
         )
 
@@ -121,6 +123,7 @@ def create_application(
         assessment_deadline=deadline_dt,
         portal_url=payload.portal_url,
         location=payload.location,
+        memo=payload.memo,
         last_updated=now,
     )
     db.add(app)
@@ -276,6 +279,11 @@ def merge_applications(
         target.portal_url = source.portal_url
     if not target.location and source.location:
         target.location = source.location
+    if source.memo:
+        if not target.memo:
+            target.memo = source.memo
+        elif source.memo not in target.memo:
+            target.memo = f"{target.memo}\n\n{source.memo}"[:4000]
 
     if source.salary_min is not None:
         if target.salary_min is None or (

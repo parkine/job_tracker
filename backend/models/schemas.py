@@ -152,6 +152,7 @@ class ApplicationResponse(BaseModel):
     jd_filename: Optional[str] = None
     portal_url: Optional[str] = None
     location: Optional[str] = None
+    memo: Optional[str] = None
     last_updated: datetime
     needs_review: bool = False
     email_count: int = 0
@@ -172,6 +173,7 @@ class ApplicationCreate(BaseModel):
     assessment_deadline: Optional[datetime] = None
     portal_url: Optional[str] = Field(None, max_length=500)
     location: Optional[str] = Field(None, max_length=255)
+    memo: Optional[str] = Field(None, max_length=4000)
 
     @field_validator("company", "role", mode="before")
     @classmethod
@@ -187,6 +189,14 @@ class ApplicationCreate(BaseModel):
             return None
         cleaned = " ".join(str(value).strip().split())
         return cleaned or None
+
+    @field_validator("memo", mode="before")
+    @classmethod
+    def normalize_create_memo(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = str(value).strip()
+        return cleaned[:4000] if cleaned else None
 
     @field_validator("portal_url", mode="before")
     @classmethod
@@ -239,6 +249,11 @@ class ApplicationUpdate(BaseModel):
         max_length=255,
         description="Workplace location or work mode (e.g. 'Seattle, WA (Hybrid)'); pass empty string to clear",
     )
+    memo: Optional[str] = Field(
+        None,
+        max_length=4000,
+        description="Free-form user notes/memo for this application; pass empty string to clear",
+    )
     mark_reviewed: Optional[bool] = Field(
         None,
         description="When true, clears needs_review on associated emails after human confirmation",
@@ -251,6 +266,14 @@ class ApplicationUpdate(BaseModel):
             return None
         cleaned = " ".join(str(value).strip().split())
         return cleaned[:255] if cleaned else None
+
+    @field_validator("memo", mode="before")
+    @classmethod
+    def normalize_memo(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = str(value).strip()
+        return cleaned[:4000] if cleaned else None
 
     @field_validator("portal_url", mode="before")
     @classmethod
