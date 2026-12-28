@@ -42,9 +42,14 @@ def test_email_extraction_rejects_out_of_bounds_confidence():
 
 
 def test_prompt_loads_from_versioned_file():
-    prompt = load_prompt("extraction_v1")
-    assert "EmailExtraction" in prompt
-    assert "0.75" in prompt
+    prompt_v1 = load_prompt("extraction_v1")
+    assert "EmailExtraction" in prompt_v1
+    assert "0.75" in prompt_v1
+
+    prompt_v2 = load_prompt("extraction_v2")
+    assert "EmailExtraction" in prompt_v2
+    assert "PRECEDENCE RULE" in prompt_v2
+    assert "CONTRASTIVE DISAMBIGUATION EXAMPLES" in prompt_v2
 
 
 def test_gmail_mcp_is_strictly_readonly():

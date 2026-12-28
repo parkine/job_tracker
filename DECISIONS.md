@@ -91,6 +91,10 @@ This log documents key design decisions made during the 3-day rapid prototype sp
 - **Decision:** Built a versioned `evals/golden_dataset.json` (`v1.0.0`) covering 8 structured extraction cases (ATS vendor stripping, salary source disambiguation, PII redaction, ambiguous low-confidence newsletters, and prompt-injection hardening) plus 5 hybrid SQL/Vector RAG & missing-JD refusal cases, seeded into an isolated in-memory database per run.
 - **Measured Result:** Live evaluation confirmed `gemini-3.5-flash-lite` achieved 100% across extraction, guardrails, tool routing, and grounded citations ($0.2236 / 1k calls), outperforming `gemini-3.1-flash-lite` on citation grounding (80%) while remaining ~5–10x faster than thinking-heavy `gemini-3.5-flash` on Free Tier quotas.
 
+### 17. Extraction Prompt v2 (`extraction_v2.txt`) for "Thank You" Applied vs. Assessment Disambiguation
+- **Decision:** Added versioned `backend/prompts/extraction_v2.txt` (keeping `extraction_v1.txt` for A/B reproducibility) introducing an explicit stage precedence rule (`Rejected > Interview > Assessment > Applied > Other`), expanded assessment vendor/completion coverage (invites, reminders, completion confirmations, one-way video screens), contrastive examples, and an explicit `< 0.70` confidence floor for `category="Other"` newsletters/blasts. Expanded `evals/golden_dataset.json` to `v1.1.0` (12 extraction cases) and added `--prompt-version` / `--extraction-only` to `evals/run_evals.py`.
+- **Trade-off:** ~160 extra prompt tokens per email (~+$0.03 per 1k calls on `gemini-3.5-flash-lite`), in exchange for eliminating "Thank you for applying + take assessment" / "Thank you for completing HireVue" misclassifications and enforcing consistent HITL flagging on generic `Other` emails.
+
 
 
 
