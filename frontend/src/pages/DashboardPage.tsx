@@ -36,6 +36,7 @@ export function DashboardPage() {
     handleCreateApplication,
     handleSaveApplication,
     handleMergeApplication,
+    handleDeleteApplication,
   } = useJobTracker();
 
   return (
@@ -124,6 +125,7 @@ export function DashboardPage() {
           onClose={() => setEditingApp(null)}
           onSave={handleSaveApplication}
           onMerge={handleMergeApplication}
+          onDelete={handleDeleteApplication}
         />
       )}
     </div>

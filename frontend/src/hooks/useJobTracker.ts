@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   assignUnassignedDocument,
   createApplication,
+  deleteApplication,
   fetchApplications,
   fetchUnassignedDocuments,
   mergeApplications,
@@ -173,6 +174,15 @@ export function useJobTracker() {
     await loadData();
   };
 
+  const handleDeleteApplication = async (app: Application) => {
+    await deleteApplication(app.id);
+    setNotice({
+      type: "success",
+      message: `Deleted "${app.company} — ${app.role}".`,
+    });
+    await loadData();
+  };
+
   const needsReviewCount = allApplications.filter((a) => a.needs_review).length;
   const activeCount = allApplications.filter(
     (a) => a.status === "Assessment" || a.status === "Interview" || a.status === "Offer"
@@ -206,5 +216,6 @@ export function useJobTracker() {
     handleCreateApplication,
     handleSaveApplication,
     handleMergeApplication,
+    handleDeleteApplication,
   };
 }

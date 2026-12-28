@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, GitMerge, Search, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, GitMerge, Search, Trash2, X } from "lucide-react";
 import type { Application, ApplicationUpdate } from "../types";
 import {
   ApplicationFormFields,
@@ -12,6 +12,7 @@ interface EditApplicationModalProps {
   onClose: () => void;
   onSave: (applicationId: number, payload: ApplicationUpdate) => Promise<void>;
   onMerge: (sourceId: number, targetId: number) => Promise<void>;
+  onDelete: (application: Application) => Promise<void>;
 }
 
 export function EditApplicationModal({
@@ -20,6 +21,7 @@ export function EditApplicationModal({
   onClose,
   onSave,
   onMerge,
+  onDelete,
 }: EditApplicationModalProps) {
   const [values, setValues] = useState<ApplicationFormValues>({
     company: application.company,
@@ -38,6 +40,8 @@ export function EditApplicationModal({
   const [mergePickerOpen, setMergePickerOpen] = useState(false);
   const [mergeQuery, setMergeQuery] = useState("");
   const [merging, setMerging] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,6 +91,19 @@ export function EditApplicationModal({
       setError(err instanceof Error ? err.message : "Failed to merge applications.");
     } finally {
       setMerging(false);
+    }
+  };
+
+  const handleDeleteClick = async () => {
+    setError(null);
+    setDeleting(true);
+    try {
+      await onDelete(application);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete application.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -307,21 +324,62 @@ export function EditApplicationModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {saving ? "Saving..." : "Save Changes"}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-4">
+            <div>
+              {confirmingDelete ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={deleting || saving || merging}
+                    onClick={() => void handleDeleteClick()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {deleting ? "Deleting..." : "Confirm Delete"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => setConfirmingDelete(false)}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  >
+                    Keep
+                  </button>
+                  {application.email_count > 0 && (
+                    <span className="text-[11px] text-rose-600">
+                      Removes linked emails too (unlabel in Gmail to avoid re-sync).
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={saving || merging}
+                  onClick={() => setConfirmingDelete(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Row
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || deleting || merging}
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {saving ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
           </div>
         </form>
       </div>

@@ -87,6 +87,24 @@ export async function mergeApplications(
   return handleResponse<Application>(res);
 }
 
+export async function deleteApplication(applicationId: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/applications/${applicationId}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const data = (await res.json()) as { detail?: string };
+      if (data.detail) {
+        detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+      }
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(detail);
+  }
+}
+
 export async function uploadApplicationJd(
   applicationId: number,
   file: File
