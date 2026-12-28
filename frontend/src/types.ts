@@ -125,6 +125,8 @@ export interface JDUploadResponse {
   embedding_dimensions: number;
   extracted_location?: string | null;
   extracted_job_id?: string | null;
+  extracted_salary_min?: number | null;
+  extracted_salary_max?: number | null;
   preview: string;
 }
 
@@ -142,6 +144,8 @@ export interface AutoJDUploadResponse {
   reasoning: string;
   extracted_location?: string | null;
   extracted_job_id?: string | null;
+  extracted_salary_min?: number | null;
+  extracted_salary_max?: number | null;
   preview: string;
 }
 
@@ -159,6 +163,8 @@ export interface DocumentAssignResponse {
   chunks_linked: number;
   extracted_location?: string | null;
   extracted_job_id?: string | null;
+  extracted_salary_min?: number | null;
+  extracted_salary_max?: number | null;
 }
 
 export interface ChatHistoryMessage {

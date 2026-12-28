@@ -90,7 +90,7 @@ function getStageTimeline(app: Application): StageDateItem[] {
 
 function formatSalary(app: Application): string {
   if (app.salary_min === null && app.salary_max === null) return "—";
-  const fmt = (n: number) => `$${Math.round(n / 1000)}k`;
+  const fmt = (n: number) => (n >= 1000 ? `$${Math.round(n / 1000)}k` : `$${n}`);
   const minVal = app.salary_min ?? app.salary_max!;
   const maxVal = app.salary_max ?? app.salary_min!;
   const range = minVal === maxVal ? fmt(minVal) : `${fmt(minVal)}–${fmt(maxVal)}`;

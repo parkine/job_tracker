@@ -6,6 +6,7 @@ import io
 import logging
 import math
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Protocol
@@ -48,6 +49,102 @@ _FILENAME_JOB_ID_RE = re.compile(
     r"(?<![A-Za-z0-9])((?:REQ|JR|R|JOB|POS)[-_]?\d{3,12})(?![A-Za-z0-9])",
     re.IGNORECASE,
 )
+_COMP_ANCHOR_RE = re.compile(
+    r"(?:\$\s*\d[\d,]*(?:\.\d+)?(?:\s*[kK])?|"
+    r"\b(?:salary|compensation|base\s+pay|pay\s+range|pay\s+rate|"
+    r"hourly\s+(?:rate|pay|wage)|per\s+hour|/hr|annually|annual\s+base)\b)",
+    re.IGNORECASE,
+)
+_COMP_VALUE_RE = re.compile(
+    r"(?:\$\s*\d|\b\d{2,3}\s*[kK]\b|\b\d{2,3},\d{3}\b|\b\d{2,3}(?:\.\d{1,2})?\s*(?:/\s*hr|per\s+hour|hourly))",
+    re.IGNORECASE,
+)
+_EXPLICIT_SALARY_RE = re.compile(
+    r"\b(?:base\s+salary(?:\s+range)?|salary\s+range|base\s+pay(?:\s+range)?|"
+    r"pay\s+range|pay\s+rate|compensation\s+range|hourly\s+(?:rate|pay|wage)(?:\s+range)?)"
+    r"\s*(?:is|of|:|-)?\s*\$\s*([\d,]+(?:\.\d+)?)\s*(k)?"
+    r"(?:\s*(?:-|–|—|to)\s*\$?\s*([\d,]+(?:\.\d+)?)\s*(k)?)?",
+    re.IGNORECASE,
+)
+
+
+@dataclass(slots=True)
+class JDMetadata:
+    """Extracted metadata from a JD PDF (Page 1 + full-document compensation snippets)."""
+
+    location: str | None = None
+    job_id: str | None = None
+    salary_min: int | None = None
+    salary_max: int | None = None
+
+
+def _parse_dollar_int(raw_num: str, has_k: bool) -> int | None:
+    try:
+        value = float(raw_num.replace(",", ""))
+    except ValueError:
+        return None
+    if has_k:
+        value *= 1000.0
+    rounded = int(round(value))
+    if rounded < 10 or rounded > 2_000_000:
+        return None
+    return rounded
+
+
+def extract_compensation_snippets(full_text: str, max_total_chars: int = 1200) -> str:
+    """Scan all pages/chunks for pay/salary anchors and return merged compact context windows."""
+    if not full_text:
+        return ""
+
+    windows: list[tuple[int, int]] = []
+    text_len = len(full_text)
+    for match in _COMP_ANCHOR_RE.finditer(full_text):
+        start = max(0, match.start() - 140)
+        end = min(text_len, match.end() + 220)
+        snippet = full_text[start:end]
+        # Skip boilerplate like "Page 1: competitive compensation and benefits" with no actual pay figure.
+        if not _COMP_VALUE_RE.search(snippet):
+            continue
+        if windows and start <= windows[-1][1] + 20:
+            windows[-1] = (windows[-1][0], max(windows[-1][1], end))
+        else:
+            windows.append((start, end))
+
+    if not windows:
+        return ""
+
+    parts: list[str] = []
+    total = 0
+    for start, end in windows:
+        chunk = " ".join(full_text[start:end].split())
+        if not chunk:
+            continue
+        if total + len(chunk) > max_total_chars:
+            remaining = max_total_chars - total
+            if remaining >= 80:
+                parts.append(chunk[:remaining].rstrip())
+            break
+        parts.append(chunk)
+        total += len(chunk) + 5
+
+    return "\n---\n".join(parts)
+
+
+def extract_salary_heuristic(text: str) -> tuple[int | None, int | None]:
+    """Conservative deterministic extraction for explicit salary/pay-range labels (keeps raw values as-is)."""
+    if not text:
+        return None, None
+    match = _EXPLICIT_SALARY_RE.search(text)
+    if not match:
+        return None, None
+    first = _parse_dollar_int(match.group(1), bool(match.group(2)))
+    if first is None:
+        return None, None
+    if match.group(3):
+        second = _parse_dollar_int(match.group(3), bool(match.group(4)))
+        if second is not None:
+            return min(first, second), max(first, second)
+    return first, first
 
 
 def extract_location_heuristic(text: str) -> str | None:
@@ -83,28 +180,48 @@ def extract_job_id_heuristic(text: str, filename: str | None = None) -> str | No
 def extract_jd_metadata(
     page1_text: str,
     *,
+    full_text: str | None = None,
     filename: str | None = None,
     settings: Settings | None = None,
     use_llm_fallback: bool = True,
     client: genai.Client | None = None,
-) -> tuple[str | None, str | None]:
-    """Extract (location, job_id) from a JD excerpt via fast regex first, with single-call Gemini fallback."""
+) -> JDMetadata:
+    """Extract location, job_id, and salary from Page 1 + full-document compensation snippets."""
+    search_text = full_text or page1_text
     location = extract_location_heuristic(page1_text)
     job_id = extract_job_id_heuristic(page1_text, filename=filename)
-    if location and job_id:
-        return location, job_id
+    comp_snippets = extract_compensation_snippets(search_text)
+    salary_min, salary_max = extract_salary_heuristic(comp_snippets or search_text)
+
+    needs_salary_llm = salary_min is None and bool(comp_snippets)
+    if location and job_id and not needs_salary_llm:
+        return JDMetadata(
+            location=location,
+            job_id=job_id,
+            salary_min=salary_min,
+            salary_max=salary_max,
+        )
 
     cfg = settings or get_settings()
     if not use_llm_fallback or (client is None and not cfg.gemini_api_key):
-        return location, job_id
+        return JDMetadata(
+            location=location,
+            job_id=job_id,
+            salary_min=salary_min,
+            salary_max=salary_max,
+        )
 
     try:
         system_prompt = load_prompt(cfg.jd_location_prompt_version, cfg.prompts_dir)
         active_client = client or genai.Client(api_key=cfg.gemini_api_key)
-        prompt_body = (
-            f"FILENAME: {filename or 'job_description.pdf'}\n\n"
-            f"JOB DESCRIPTION EXCERPT:\n{page1_text[:3500]}"
-        )
+        prompt_sections = [
+            f"FILENAME: {filename or 'job_description.pdf'}",
+            f"JOB DESCRIPTION PAGE 1 EXCERPT:\n{page1_text[:3500]}",
+        ]
+        if comp_snippets:
+            prompt_sections.append(f"COMPENSATION SNIPPETS FROM FULL JD:\n{comp_snippets}")
+        prompt_body = "\n\n".join(prompt_sections)
+
         response = active_client.models.generate_content(
             model=cfg.gemini_primary_model,
             contents=prompt_body,
@@ -128,9 +245,22 @@ def extract_jd_metadata(
                 location = extracted.location
             if not job_id and extracted.job_id:
                 job_id = extracted.job_id
+            if salary_min is None and extracted.salary_min is not None:
+                salary_min = extracted.salary_min
+                salary_max = (
+                    extracted.salary_max
+                    if extracted.salary_max is not None
+                    else extracted.salary_min
+                )
     except Exception as exc:
         logger.warning("JD metadata LLM extraction skipped due to %s: %s", type(exc).__name__, exc)
-    return location, job_id
+
+    return JDMetadata(
+        location=location,
+        job_id=job_id,
+        salary_min=salary_min,
+        salary_max=salary_max,
+    )
 
 
 def extract_location_from_jd(
@@ -139,12 +269,11 @@ def extract_location_from_jd(
     use_llm_fallback: bool = True,
 ) -> str | None:
     """Extract workplace location from JD Page 1 via fast header regex, with optional Gemini fallback."""
-    location, _ = extract_jd_metadata(
+    return extract_jd_metadata(
         page1_text,
         settings=settings,
         use_llm_fallback=use_llm_fallback,
-    )
-    return location
+    ).location
 
 
 class EmbeddingProvider(Protocol):
@@ -548,17 +677,21 @@ def ingest_jd_pdf_auto(
             ):
                 matched_app = candidate_by_id[llm_result.matched_application_id]
 
-    if not extracted_location or not extracted_job_id:
-        fallback_location, fallback_job_id = extract_jd_metadata(
-            page1_text,
-            filename=safe_name,
-            settings=cfg,
-            use_llm_fallback=isinstance(active_embedder, GeminiEmbedder),
-        )
-        if not extracted_location:
-            extracted_location = fallback_location
-        if not extracted_job_id:
-            extracted_job_id = fallback_job_id
+    extracted_salary_min: int | None = None
+    extracted_salary_max: int | None = None
+    fallback_meta = extract_jd_metadata(
+        page1_text,
+        full_text=full_text,
+        filename=safe_name,
+        settings=cfg,
+        use_llm_fallback=isinstance(active_embedder, GeminiEmbedder),
+    )
+    if not extracted_location:
+        extracted_location = fallback_meta.location
+    if not extracted_job_id:
+        extracted_job_id = fallback_meta.job_id
+    extracted_salary_min = fallback_meta.salary_min
+    extracted_salary_max = fallback_meta.salary_max
 
     if matched_app is not None:
         # Auto-linked: replace prior jd_pdf chunks for this application.
@@ -584,17 +717,29 @@ def ingest_jd_pdf_auto(
             matched_app.location = extracted_location
         if extracted_job_id and not matched_app.job_id:
             matched_app.job_id = extracted_job_id
+        if extracted_salary_min is not None and (
+            matched_app.salary_min is None or matched_app.salary_source != "Company"
+        ):
+            matched_app.salary_min = extracted_salary_min
+            matched_app.salary_max = (
+                extracted_salary_max
+                if extracted_salary_max is not None
+                else extracted_salary_min
+            )
+            matched_app.salary_source = "Company"
         matched_app.last_updated = _utcnow()
         db.commit()
 
         logger.info(
-            "Auto-linked JD PDF filename=%s application_id=%d method=%s confidence=%.2f location=%r job_id=%r",
+            "Auto-linked JD PDF filename=%s application_id=%d method=%s confidence=%.2f location=%r job_id=%r salary=%r-%r",
             safe_name,
             matched_app.id,
             match_method,
             confidence_score,
             extracted_location,
             extracted_job_id,
+            extracted_salary_min,
+            extracted_salary_max,
         )
         return AutoJDUploadResponse(
             status="auto_linked",
@@ -610,6 +755,8 @@ def ingest_jd_pdf_auto(
             reasoning=reasoning,
             extracted_location=extracted_location,
             extracted_job_id=extracted_job_id,
+            extracted_salary_min=extracted_salary_min,
+            extracted_salary_max=extracted_salary_max,
             preview=chunks[0][:240],
         )
 
@@ -655,6 +802,8 @@ def ingest_jd_pdf_auto(
         reasoning=reasoning,
         extracted_location=extracted_location,
         extracted_job_id=extracted_job_id,
+        extracted_salary_min=extracted_salary_min,
+        extracted_salary_max=extracted_salary_max,
         preview=chunks[0][:240],
     )
 
@@ -732,30 +881,49 @@ def assign_document_to_application(
 
     extracted_location: str | None = None
     extracted_job_id: str | None = None
-    if (not app.location or not app.job_id) and unassigned_chunks:
-        # Combine the top chunks (~Page 1+) so metadata outside the first 500 chars is still found.
+    extracted_salary_min: int | None = None
+    extracted_salary_max: int | None = None
+    needs_salary = app.salary_min is None or app.salary_source != "Company"
+    if (not app.location or not app.job_id or needs_salary) and unassigned_chunks:
+        # Top chunks cover Page 1 for location/job_id; full_text covers last-page pay ranges.
         excerpt = "\n\n".join(c.content for c in unassigned_chunks[:3])[:3500]
-        extracted_location, extracted_job_id = extract_jd_metadata(
+        full_doc_text = "\n\n".join(c.content for c in unassigned_chunks)
+        meta = extract_jd_metadata(
             excerpt,
+            full_text=full_doc_text,
             filename=safe_name,
             settings=settings,
             use_llm_fallback=use_llm_fallback,
         )
+        extracted_location = meta.location
+        extracted_job_id = meta.job_id
+        extracted_salary_min = meta.salary_min
+        extracted_salary_max = meta.salary_max
         if not app.location and extracted_location:
             app.location = extracted_location
         if not app.job_id and extracted_job_id:
             app.job_id = extracted_job_id
+        if needs_salary and extracted_salary_min is not None:
+            app.salary_min = extracted_salary_min
+            app.salary_max = (
+                extracted_salary_max
+                if extracted_salary_max is not None
+                else extracted_salary_min
+            )
+            app.salary_source = "Company"
 
     app.last_updated = _utcnow()
     db.commit()
 
     logger.info(
-        "Manually assigned JD PDF filename=%s to application_id=%d (%d chunks, location=%r, job_id=%r)",
+        "Manually assigned JD PDF filename=%s to application_id=%d (%d chunks, location=%r, job_id=%r, salary=%r-%r)",
         safe_name,
         application_id,
         len(unassigned_chunks),
         extracted_location,
         extracted_job_id,
+        extracted_salary_min,
+        extracted_salary_max,
     )
     return DocumentAssignResponse(
         filename=safe_name,
@@ -765,6 +933,8 @@ def assign_document_to_application(
         chunks_linked=len(unassigned_chunks),
         extracted_location=extracted_location,
         extracted_job_id=extracted_job_id,
+        extracted_salary_min=extracted_salary_min,
+        extracted_salary_max=extracted_salary_max,
     )
 
 
@@ -826,8 +996,9 @@ def ingest_jd_pdf(
                 f"Invalid embedding dimensionality: expected {cfg.rag_embedding_dims}, got {len(vec)}."
             )
 
-    extracted_location, extracted_job_id = extract_jd_metadata(
+    meta = extract_jd_metadata(
         page1_text,
+        full_text=full_text,
         filename=safe_name,
         settings=cfg,
         use_llm_fallback=isinstance(active_embedder, GeminiEmbedder),
@@ -854,21 +1025,27 @@ def ingest_jd_pdf(
         )
 
     app.jd_filename = safe_name
-    if extracted_location and not app.location:
-        app.location = extracted_location
-    if extracted_job_id and not app.job_id:
-        app.job_id = extracted_job_id
+    if meta.location and not app.location:
+        app.location = meta.location
+    if meta.job_id and not app.job_id:
+        app.job_id = meta.job_id
+    if meta.salary_min is not None and (app.salary_min is None or app.salary_source != "Company"):
+        app.salary_min = meta.salary_min
+        app.salary_max = meta.salary_max if meta.salary_max is not None else meta.salary_min
+        app.salary_source = "Company"
     app.last_updated = _utcnow()
     db.commit()
 
     logger.info(
-        "Ingested JD PDF application_id=%d filename=%s pages=%d chunks=%d location=%r job_id=%r",
+        "Ingested JD PDF application_id=%d filename=%s pages=%d chunks=%d location=%r job_id=%r salary=%r-%r",
         application_id,
         safe_name,
         page_count,
         len(chunks),
-        extracted_location,
-        extracted_job_id,
+        meta.location,
+        meta.job_id,
+        meta.salary_min,
+        meta.salary_max,
     )
 
     return JDUploadResponse(
@@ -879,8 +1056,10 @@ def ingest_jd_pdf(
         page_count=page_count,
         chunk_count=len(chunks),
         embedding_dimensions=cfg.rag_embedding_dims,
-        extracted_location=extracted_location,
-        extracted_job_id=extracted_job_id,
+        extracted_location=meta.location,
+        extracted_job_id=meta.job_id,
+        extracted_salary_min=meta.salary_min,
+        extracted_salary_max=meta.salary_max,
         preview=chunks[0][:240],
     )
 

@@ -95,6 +95,10 @@ This log documents key design decisions made during the 3-day rapid prototype sp
 - **Decision:** Added versioned `backend/prompts/extraction_v2.txt` (keeping `extraction_v1.txt` for A/B reproducibility) introducing an explicit stage precedence rule (`Rejected > Interview > Assessment > Applied > Other`), expanded assessment vendor/completion coverage (invites, reminders, completion confirmations, one-way video screens), contrastive examples, and an explicit `< 0.70` confidence floor for `category="Other"` newsletters/blasts. Expanded `evals/golden_dataset.json` to `v1.1.0` (12 extraction cases) and added `--prompt-version` / `--extraction-only` to `evals/run_evals.py`.
 - **Trade-off:** ~160 extra prompt tokens per email (~+$0.03 per 1k calls on `gemini-3.5-flash-lite`), in exchange for eliminating "Thank you for applying + take assessment" / "Thank you for completing HireVue" misclassifications and enforcing consistent HITL flagging on generic `Other` emails.
 
+### 18. Hybrid Targeted Compensation Snippet Extraction Across Full JD PDFs
+- **Decision:** Instead of sending entire multi-page JD PDFs (high token/latency cost) or relying on brittle `$`-only regex, `extract_compensation_snippets` scans every page/chunk for compensation anchors with numeric values and appends compact merged ~300-char context windows (capped at 1,200 chars) to the existing single `extract_jd_metadata` Gemini call. Hourly rates are preserved as raw integers (e.g., `$35–$45`), matching how the dashboard formats `< 1000` values directly without `k` suffix.
+- **Trade-off:** Captures last-page pay-transparency sections across direct upload, auto-match, and manual assignment with zero extra LLM calls and ~10% of full-PDF token cost while avoiding false positives from stipends, bonuses, or company revenue figures.
+
 
 
 
