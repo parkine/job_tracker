@@ -3,6 +3,7 @@ import {
   assignUnassignedDocument,
   fetchApplications,
   fetchUnassignedDocuments,
+  mergeApplications,
   syncEmails,
   updateApplication,
   uploadApplicationJd,
@@ -147,6 +148,15 @@ export function useJobTracker() {
     await loadData();
   };
 
+  const handleMergeApplication = async (sourceId: number, targetId: number) => {
+    const merged = await mergeApplications(sourceId, targetId);
+    setNotice({
+      type: "success",
+      message: `Merged into "${merged.company} — ${merged.role}" (${merged.email_count} linked email(s), status: ${merged.status}).`,
+    });
+    await loadData();
+  };
+
   const needsReviewCount = allApplications.filter((a) => a.needs_review).length;
   const activeCount = allApplications.filter(
     (a) => a.status === "Assessment" || a.status === "Interview" || a.status === "Offer"
@@ -176,5 +186,6 @@ export function useJobTracker() {
     handleRowUploadJd,
     handleAssignUnassigned,
     handleSaveApplication,
+    handleMergeApplication,
   };
 }

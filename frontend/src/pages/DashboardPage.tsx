@@ -31,6 +31,7 @@ export function DashboardPage() {
     handleRowUploadJd,
     handleAssignUnassigned,
     handleSaveApplication,
+    handleMergeApplication,
   } = useJobTracker();
 
   return (
@@ -107,8 +108,10 @@ export function DashboardPage() {
       {editingApp && (
         <EditApplicationModal
           application={editingApp}
+          allApplications={allApplications}
           onClose={() => setEditingApp(null)}
           onSave={handleSaveApplication}
+          onMerge={handleMergeApplication}
         />
       )}
     </div>
