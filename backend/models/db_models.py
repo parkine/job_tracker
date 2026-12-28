@@ -72,6 +72,7 @@ class Application(Base):
     jd_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     portal_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     location: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    memo: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_updated: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
 
     emails: Mapped[list[Email]] = relationship(

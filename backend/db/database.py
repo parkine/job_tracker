@@ -58,6 +58,11 @@ def init_db(target_engine=None) -> None:
                     "ALTER TABLE applications ADD COLUMN IF NOT EXISTS location VARCHAR(255)"
                 )
             )
+            conn.execute(
+                text(
+                    "ALTER TABLE applications ADD COLUMN IF NOT EXISTS memo TEXT"
+                )
+            )
 
 
 def get_db() -> Generator[Session, None, None]:

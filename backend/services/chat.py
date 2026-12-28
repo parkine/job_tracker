@@ -187,6 +187,7 @@ def query_applications_sql(
                 "jd_filename": app.jd_filename,
                 "portal_url": app.portal_url,
                 "location": app.location,
+                "memo": app.memo,
                 "needs_review": (app.status == "Needs Review" or has_flagged_email),
                 "citation": app_citation_label,
                 "emails": email_entries,

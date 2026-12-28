@@ -264,20 +264,24 @@ def test_list_filter_and_human_in_the_loop_patch(test_client_and_session):
     assert after_review.status_code == 200
     assert after_review.json() == []
 
-    # Manual Declined status override + manual workplace location + search by location
+    # Manual Declined status override + manual workplace location + memo + search by location/memo
     declined_resp = client.patch(
         f"/api/applications/{flagged_id}",
-        json={"status": "Declined", "location": "Remote (US)"},
+        json={"status": "Declined", "location": "Remote (US)", "memo": "Referred by Alex on LinkedIn"},
     )
     assert declined_resp.status_code == 200
     assert declined_resp.json()["status"] == "Declined"
     assert declined_resp.json()["location"] == "Remote (US)"
+    assert declined_resp.json()["memo"] == "Referred by Alex on LinkedIn"
     declined_list = client.get("/api/applications", params={"status": "Declined"}).json()
     assert len(declined_list) == 1
     assert declined_list[0]["id"] == flagged_id
     loc_search = client.get("/api/applications", params={"search": "Remote"}).json()
     assert len(loc_search) == 1
     assert loc_search[0]["id"] == flagged_id
+    memo_search = client.get("/api/applications", params={"search": "Referred by Alex"}).json()
+    assert len(memo_search) == 1
+    assert memo_search[0]["id"] == flagged_id
 
 
 def test_merge_duplicate_applications_combines_emails_dates_and_deletes_source(
@@ -293,12 +297,14 @@ def test_merge_duplicate_applications_combines_emails_dates_and_deletes_source(
             applied_date=datetime(2026, 12, 1, 10, 0, 0),
             portal_url="https://oracle.example.com/status",
             location="Miami, FL (On-site)",
+            memo="Applied through Oracle portal",
         )
         holland_app = Application(
             company="Holland America Line",
             role="Casino Marketing Analytics & AI Automation Intern",
             status="Rejected",
             applied_date=datetime(2026, 12, 20, 14, 0, 0),
+            memo="Recruiter emailed directly",
         )
         db.add_all([oracle_app, holland_app])
         db.flush()
@@ -355,6 +361,8 @@ def test_merge_duplicate_applications_combines_emails_dates_and_deletes_source(
     assert merged["applied_date"] == "2026-12-01T10:00:00"
     assert merged["portal_url"] == "https://oracle.example.com/status"
     assert merged["location"] == "Miami, FL (On-site)"
+    assert "Recruiter emailed directly" in merged["memo"]
+    assert "Applied through Oracle portal" in merged["memo"]
     assert merged["email_count"] == 2
     assert {e["category"] for e in merged["emails"]} == {"Applied", "Rejected"}
 

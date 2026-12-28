@@ -61,6 +61,7 @@ CREATE TABLE applications (
     jd_filename VARCHAR(255),
     portal_url VARCHAR(500),
     location VARCHAR(255),
+    memo TEXT,
     last_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(company, role)
 );
