@@ -1,23 +1,10 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, ExternalLink, GitMerge, Search, X } from "lucide-react";
-import type {
-  Application,
-  ApplicationStatus,
-  ApplicationUpdate,
-  SalarySource,
-} from "../types";
-
-const ALL_STATUSES: ApplicationStatus[] = [
-  "Applied",
-  "Assessment",
-  "Interview",
-  "Offer",
-  "Rejected",
-  "Declined",
-  "Needs Review",
-];
-
-const SALARY_SOURCES: SalarySource[] = ["Company", "User Expected", "None"];
+import { AlertCircle, CheckCircle2, ChevronDown, GitMerge, Search, X } from "lucide-react";
+import type { Application, ApplicationUpdate } from "../types";
+import {
+  ApplicationFormFields,
+  type ApplicationFormValues,
+} from "./ApplicationFormFields";
 
 interface EditApplicationModalProps {
   application: Application;
@@ -34,19 +21,18 @@ export function EditApplicationModal({
   onSave,
   onMerge,
 }: EditApplicationModalProps) {
-  const [company, setCompany] = useState(application.company);
-  const [role, setRole] = useState(application.role);
-  const [jobId, setJobId] = useState(application.job_id ?? "");
-  const [status, setStatus] = useState<ApplicationStatus>(application.status);
-  const [salaryMin, setSalaryMin] = useState(
-    application.salary_min !== null ? String(application.salary_min) : ""
-  );
-  const [salaryMax, setSalaryMax] = useState(
-    application.salary_max !== null ? String(application.salary_max) : ""
-  );
-  const [salarySource, setSalarySource] = useState<SalarySource>(application.salary_source);
-  const [portalUrl, setPortalUrl] = useState(application.portal_url ?? "");
-  const [location, setLocation] = useState(application.location ?? "");
+  const [values, setValues] = useState<ApplicationFormValues>({
+    company: application.company,
+    role: application.role,
+    status: application.status,
+    jobId: application.job_id ?? "",
+    appliedDate: application.applied_date ? application.applied_date.slice(0, 10) : "",
+    location: application.location ?? "",
+    portalUrl: application.portal_url ?? "",
+    salaryMin: application.salary_min !== null ? String(application.salary_min) : "",
+    salaryMax: application.salary_max !== null ? String(application.salary_max) : "",
+    salarySource: application.salary_source,
+  });
   const [markReviewed, setMarkReviewed] = useState(application.needs_review);
   const [mergeTargetId, setMergeTargetId] = useState<number | null>(null);
   const [mergePickerOpen, setMergePickerOpen] = useState(false);
@@ -55,12 +41,18 @@ export function EditApplicationModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const updateField = <K extends keyof ApplicationFormValues>(
+    field: K,
+    value: ApplicationFormValues[K]
+  ) => {
+    setValues((prev) => ({ ...prev, [field]: value }));
+  };
+
   const mergeCandidates = useMemo(() => {
     const currentRole = application.role.trim().toLowerCase();
     return allApplications
       .filter((a) => a.id !== application.id)
       .sort((a, b) => {
-        // Put exact or overlapping role matches right at the top for fast selection.
         const aSameRole = a.role.trim().toLowerCase() === currentRole ? 0 : 1;
         const bSameRole = b.role.trim().toLowerCase() === currentRole ? 0 : 1;
         if (aSameRole !== bSameRole) return aSameRole - bSameRole;
@@ -103,19 +95,20 @@ export function EditApplicationModal({
     setError(null);
     setSaving(true);
     try {
-      const parsedMin = salaryMin.trim() ? Number(salaryMin.trim()) : null;
-      const parsedMax = salaryMax.trim() ? Number(salaryMax.trim()) : null;
+      const parsedMin = values.salaryMin.trim() ? Number(values.salaryMin.trim()) : null;
+      const parsedMax = values.salaryMax.trim() ? Number(values.salaryMax.trim()) : null;
 
       const payload: ApplicationUpdate = {
-        company: company.trim(),
-        role: role.trim(),
-        job_id: jobId.trim() || null,
-        status,
+        company: values.company.trim(),
+        role: values.role.trim(),
+        job_id: values.jobId.trim() || null,
+        status: values.status,
+        applied_date: values.appliedDate ? `${values.appliedDate}T12:00:00` : null,
         salary_min: Number.isFinite(parsedMin) ? parsedMin : null,
         salary_max: Number.isFinite(parsedMax) ? parsedMax : null,
-        salary_source: salarySource,
-        portal_url: portalUrl.trim() || null,
-        location: location.trim() || null,
+        salary_source: values.salarySource,
+        portal_url: values.portalUrl.trim() || null,
+        location: values.location.trim() || null,
         mark_reviewed: markReviewed,
       };
       await onSave(application.id, payload);
@@ -156,137 +149,7 @@ export function EditApplicationModal({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Company</label>
-              <input
-                type="text"
-                required
-                value={company}
-                onChange={(e) => setCompany(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Role / Job Title</label>
-              <input
-                type="text"
-                required
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Status</label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as ApplicationStatus)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              >
-                {ALL_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Requisition / Job ID
-              </label>
-              <input
-                type="text"
-                value={jobId}
-                onChange={(e) => setJobId(e.target.value)}
-                placeholder="e.g. REQ-88421"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700">
-              Workplace Location (auto-extracted from JD or manual)
-            </label>
-            <input
-              type="text"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="e.g. Seattle, WA (Hybrid) or Remote (US)"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-700">
-              Application Status Portal URL (optional)
-            </label>
-            <div className="mt-1 flex items-center gap-2">
-              <input
-                type="url"
-                value={portalUrl}
-                onChange={(e) => setPortalUrl(e.target.value)}
-                placeholder="https://company.myworkdayjobs.com/careers/status"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              />
-              {portalUrl.startsWith("http") && (
-                <a
-                  href={portalUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Open
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Salary Min ($)</label>
-              <input
-                type="number"
-                min={0}
-                value={salaryMin}
-                onChange={(e) => setSalaryMin(e.target.value)}
-                placeholder="130000"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Salary Max ($)</label>
-              <input
-                type="number"
-                min={0}
-                value={salaryMax}
-                onChange={(e) => setSalaryMax(e.target.value)}
-                placeholder="155000"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Salary Source</label>
-              <select
-                value={salarySource}
-                onChange={(e) => setSalarySource(e.target.value as SalarySource)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              >
-                {SALARY_SOURCES.map((src) => (
-                  <option key={src} value={src}>
-                    {src}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+          <ApplicationFormFields values={values} onChange={updateField} showPortalOpenLink />
 
           {application.needs_review && (
             <label className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900">

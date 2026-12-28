@@ -158,6 +158,65 @@ class ApplicationResponse(BaseModel):
     emails: list[EmailSummary] = Field(default_factory=list)
 
 
+class ApplicationCreate(BaseModel):
+    """Manual creation payload for POST /api/applications."""
+
+    company: str = Field(..., min_length=1, max_length=255)
+    role: str = Field(..., min_length=1, max_length=255)
+    job_id: Optional[str] = Field(None, max_length=100)
+    status: ApplicationStatus = "Applied"
+    salary_min: Optional[int] = Field(None, ge=0)
+    salary_max: Optional[int] = Field(None, ge=0)
+    salary_source: SalarySource = "None"
+    applied_date: Optional[datetime] = None
+    assessment_deadline: Optional[datetime] = None
+    portal_url: Optional[str] = Field(None, max_length=500)
+    location: Optional[str] = Field(None, max_length=255)
+
+    @field_validator("company", "role", mode="before")
+    @classmethod
+    def normalize_required_text(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        return " ".join(value.strip().split())
+
+    @field_validator("job_id", "location", mode="before")
+    @classmethod
+    def normalize_optional_text(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = " ".join(str(value).strip().split())
+        return cleaned or None
+
+    @field_validator("portal_url", mode="before")
+    @classmethod
+    def validate_create_portal_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = str(value).strip()
+        if not cleaned:
+            return None
+        if not (cleaned.startswith("https://") or cleaned.startswith("http://")):
+            raise ValueError("portal_url must start with http:// or https://")
+        return cleaned
+
+    @model_validator(mode="after")
+    def normalize_create_salary(self) -> "ApplicationCreate":
+        if self.salary_min is not None and self.salary_max is None:
+            self.salary_max = self.salary_min
+        if self.salary_max is not None and self.salary_min is None:
+            self.salary_min = self.salary_max
+        if (
+            self.salary_min is not None
+            and self.salary_max is not None
+            and self.salary_min > self.salary_max
+        ):
+            self.salary_min, self.salary_max = self.salary_max, self.salary_min
+        if self.salary_min is None and self.salary_max is None:
+            self.salary_source = "None"
+        return self
+
+
 class ApplicationUpdate(BaseModel):
     """Human-in-the-loop manual override payload for PATCH /api/applications/{id}."""
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   assignUnassignedDocument,
+  createApplication,
   fetchApplications,
   fetchUnassignedDocuments,
   mergeApplications,
@@ -9,7 +10,12 @@ import {
   uploadApplicationJd,
   uploadJdAuto,
 } from "../api";
-import type { Application, ApplicationUpdate, UnassignedDocument } from "../types";
+import type {
+  Application,
+  ApplicationCreate,
+  ApplicationUpdate,
+  UnassignedDocument,
+} from "../types";
 
 export interface BannerNotice {
   type: "success" | "error";
@@ -26,6 +32,7 @@ export function useJobTracker() {
   const [syncing, setSyncing] = useState<boolean>(false);
   const [autoUploading, setAutoUploading] = useState<boolean>(false);
   const [editingApp, setEditingApp] = useState<Application | null>(null);
+  const [createModalOpen, setCreateModalOpen] = useState<boolean>(false);
   const [notice, setNotice] = useState<BannerNotice | null>(null);
 
   const loadData = useCallback(async () => {
@@ -142,6 +149,15 @@ export function useJobTracker() {
     }
   };
 
+  const handleCreateApplication = async (payload: ApplicationCreate) => {
+    const created = await createApplication(payload);
+    setNotice({
+      type: "success",
+      message: `Added "${created.company} — ${created.role}" (${created.status}).`,
+    });
+    await loadData();
+  };
+
   const handleSaveApplication = async (applicationId: number, payload: ApplicationUpdate) => {
     await updateApplication(applicationId, payload);
     setNotice({ type: "success", message: "Application updated." });
@@ -176,6 +192,8 @@ export function useJobTracker() {
     autoUploading,
     editingApp,
     setEditingApp,
+    createModalOpen,
+    setCreateModalOpen,
     notice,
     dismissNotice: () => setNotice(null),
     needsReviewCount,
@@ -185,6 +203,7 @@ export function useJobTracker() {
     handleGlobalAutoUpload,
     handleRowUploadJd,
     handleAssignUnassigned,
+    handleCreateApplication,
     handleSaveApplication,
     handleMergeApplication,
   };
