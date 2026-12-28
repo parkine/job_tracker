@@ -92,7 +92,7 @@ docker compose up --build
 
 ### 3. Local Development Commands
 ```bash
-# Run backend unit & API tests (36 tests)
+# Run backend unit & API tests (39 tests)
 pytest backend/tests -v
 
 # Run frontend dev server with hot reload (proxies /api -> localhost:8000)
@@ -111,7 +111,10 @@ python evals/run_evals.py
 | `GET` | `/health` | Service health check |
 | `POST` | `/api/sync-emails` | Paginated Gmail MCP sync → PII redaction → Gemini extraction → idempotent upsert |
 | `GET` | `/api/applications` | List applications ordered by latest email activity (`?status=`, `?search=`) |
-| `PATCH` | `/api/applications/{id}` | Human-in-the-loop override (`status`, `company`, `role`, salary, `portal_url`, `mark_reviewed`) |
+| `POST` | `/api/applications` | Manually create a job application row |
+| `PATCH` | `/api/applications/{id}` | Human-in-the-loop override (`status`, `company`, `role`, `location`, salary, `portal_url`, `applied_date`, `mark_reviewed`) |
+| `POST` | `/api/applications/{id}/merge` | Merge a duplicate application row into a target application |
+| `DELETE` | `/api/applications/{id}` | Delete an accidentally ingested/created application row (cascades linked emails & JD chunks) |
 | `POST` | `/api/applications/{id}/upload-jd` | Manual row-level JD PDF upload, recursive chunking, and 768-dim `pgvector` indexing |
 | `POST` | `/api/upload-jd-auto` | Global JD PDF upload: exact `job_id` match first, LLM fallback (`>= 0.85` auto-link vs unassigned) |
 | `GET` | `/api/documents/unassigned` | List unassigned JD PDFs (`application_id IS NULL`) awaiting dropdown linking |
