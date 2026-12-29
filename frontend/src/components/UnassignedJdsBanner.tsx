@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, FileText, Link2 } from "lucide-react";
+import { AlertTriangle, FileText, Link2, Trash2 } from "lucide-react";
 import type { Application, UnassignedDocument } from "../types";
 import { ApplicationPicker } from "./ApplicationPicker";
 
@@ -7,15 +7,18 @@ interface UnassignedJdsBannerProps {
   documents: UnassignedDocument[];
   applications: Application[];
   onAssign: (filename: string, applicationId: number) => Promise<void>;
+  onDelete: (filename: string) => Promise<void>;
 }
 
 export function UnassignedJdsBanner({
   documents,
   applications,
   onAssign,
+  onDelete,
 }: UnassignedJdsBannerProps) {
   const [selectedMap, setSelectedMap] = useState<Record<string, number>>({});
   const [busyFile, setBusyFile] = useState<string | null>(null);
+  const [confirmDeleteFile, setConfirmDeleteFile] = useState<string | null>(null);
 
   // Surface applications that don't yet have a JD attached first for faster manual linking.
   const orderedApplications = useMemo(() => {
@@ -37,6 +40,16 @@ export function UnassignedJdsBanner({
     setBusyFile(filename);
     try {
       await onAssign(filename, appId);
+    } finally {
+      setBusyFile(null);
+    }
+  };
+
+  const handleDeleteClick = async (filename: string) => {
+    setBusyFile(filename);
+    try {
+      await onDelete(filename);
+      setConfirmDeleteFile(null);
     } finally {
       setBusyFile(null);
     }
@@ -77,7 +90,7 @@ export function UnassignedJdsBanner({
                     <p className="mt-1 line-clamp-2 text-xs text-slate-600">{doc.preview}</p>
                   </div>
 
-                  <div className="flex w-full shrink-0 items-start gap-2 lg:w-[390px]">
+                  <div className="flex w-full shrink-0 items-start gap-2 lg:w-[440px]">
                     <ApplicationPicker
                       applications={orderedApplications}
                       selectedId={selectedId}
@@ -103,6 +116,38 @@ export function UnassignedJdsBanner({
                       <Link2 className="h-3.5 w-3.5" />
                       {isBusy ? "Linking..." : "Assign"}
                     </button>
+
+                    {confirmDeleteFile === doc.filename ? (
+                      <div className="inline-flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleDeleteClick(doc.filename)}
+                          className="inline-flex h-9 items-center rounded-lg bg-rose-600 px-2.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmDeleteFile(null)}
+                          className="inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                        >
+                          Keep
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        title={`Delete ${doc.filename}`}
+                        aria-label={`Delete unassigned JD ${doc.filename}`}
+                        onClick={() => setConfirmDeleteFile(doc.filename)}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );

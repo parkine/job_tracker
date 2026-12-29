@@ -90,10 +90,7 @@ export async function mergeApplications(
   return handleResponse<Application>(res);
 }
 
-export async function deleteApplication(applicationId: number): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/applications/${applicationId}`, {
-    method: "DELETE",
-  });
+async function handleVoidResponse(res: Response): Promise<void> {
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
     try {
@@ -106,6 +103,27 @@ export async function deleteApplication(applicationId: number): Promise<void> {
     }
     throw new Error(detail);
   }
+}
+
+export async function deleteApplication(applicationId: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/applications/${applicationId}`, {
+    method: "DELETE",
+  });
+  await handleVoidResponse(res);
+}
+
+export async function deleteApplicationJd(applicationId: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/applications/${applicationId}/jd`, {
+    method: "DELETE",
+  });
+  await handleVoidResponse(res);
+}
+
+export async function deleteUnassignedDocument(filename: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/documents/unassigned/${encodeURIComponent(filename)}`, {
+    method: "DELETE",
+  });
+  await handleVoidResponse(res);
 }
 
 export async function uploadApplicationJd(
@@ -193,4 +211,11 @@ export async function updateEmail(
     body: JSON.stringify(payload),
   });
   return handleResponse<EmailDetail>(res);
+}
+
+export async function deleteEmail(emailId: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/emails/${emailId}`, {
+    method: "DELETE",
+  });
+  await handleVoidResponse(res);
 }
