@@ -33,6 +33,7 @@ _STATUS_RANK: dict[str, int] = {
     "Rejected": 5,
     "Declined": 6,
 }
+_FOLLOWUP_CATEGORIES = frozenset({"Assessment", "Interview", "Rejected"})
 
 
 def _utcnow() -> datetime:
@@ -42,6 +43,38 @@ def _utcnow() -> datetime:
 _LEGAL_SUFFIXES = frozenset(
     {"inc", "llc", "ltd", "corp", "corporation", "co", "company", "plc", "lp", "llp"}
 )
+_GENERIC_SINGLE_COMPANY_TOKENS = frozenset(
+    {
+        "global",
+        "united",
+        "health",
+        "capital",
+        "systems",
+        "digital",
+        "solutions",
+        "partners",
+        "services",
+        "analytics",
+        "software",
+        "financial",
+        "american",
+        "national",
+        "international",
+        "technologies",
+        "technology",
+        "holdings",
+        "ventures",
+        "consulting",
+        "networks",
+        "studios",
+        "media",
+        "group",
+        "credit",
+        "union",
+        "enterprise",
+        "enterprises",
+    }
+)
 
 
 def _normalize_label(value: str) -> str:
@@ -49,34 +82,42 @@ def _normalize_label(value: str) -> str:
 
 
 def _company_tokens(name: str) -> list[str]:
-    """Normalize company name into lowercase alphanumeric tokens, stripping apostrophes & legal suffixes."""
+    """Normalize company name into lowercase alphanumeric tokens, stripping articles, apostrophes & legal suffixes."""
     cleaned = name.lower().replace("’", "'").replace("‘", "'")
     # Remove apostrophes inside words so "Papa John's" and "Papa Johns" both tokenize as ["papa", "johns"].
     cleaned = cleaned.replace("'", "")
     tokens = re.findall(r"[a-z0-9]+", cleaned)
+    if len(tokens) > 1 and tokens[0] == "the":
+        tokens.pop(0)
     while len(tokens) > 1 and tokens[-1] in _LEGAL_SUFFIXES:
         tokens.pop()
     return tokens
 
 
 def _companies_match(name_a: str, name_b: str) -> bool:
-    """Return True when two employer names refer to the same company despite punctuation/suffix variants."""
+    """Return True when two employer names refer to the same company despite punctuation/brand variants."""
     tokens_a = _company_tokens(name_a)
     tokens_b = _company_tokens(name_b)
     if not tokens_a or not tokens_b:
         return name_a.strip().lower() == name_b.strip().lower()
 
-    # Exact match after punctuation/apostrophe/legal-suffix normalization
-    # (e.g., "Papa John's" == "Papa Johns", "7-Eleven" == "7 Eleven", "Acme, Inc." == "Acme").
+    # Exact match after punctuation/apostrophe/article/legal-suffix normalization
+    # (e.g., "Papa John's" == "Papa Johns", "The Walt Disney Company" == "Walt Disney", "Acme, Inc." == "Acme").
     if "".join(tokens_a) == "".join(tokens_b):
         return True
 
-    # Whole-token prefix match when shorter name is sufficiently specific
-    # (e.g., "Navy Federal" -> "Navy Federal Credit Union", "Barracuda" -> "Barracuda Networks").
+    # Contiguous whole-token subsequence match when shorter name is sufficiently distinctive
+    # (e.g., "Disney" in "Walt Disney", "Navy Federal" in "Navy Federal Credit Union",
+    # "Barracuda" in "Barracuda Networks"), excluding generic single words like "Global" or "Health".
     shorter, longer = (tokens_a, tokens_b) if len(tokens_a) <= len(tokens_b) else (tokens_b, tokens_a)
-    if longer[: len(shorter)] == shorter:
-        if len(shorter) >= 2 or len(shorter[0]) >= 6:
-            return True
+    is_distinctive = len(shorter) >= 2 or (
+        len(shorter[0]) >= 6 and shorter[0] not in _GENERIC_SINGLE_COMPANY_TOKENS
+    )
+    if is_distinctive:
+        span = len(shorter)
+        for idx in range(len(longer) - span + 1):
+            if longer[idx : idx + span] == shorter:
+                return True
 
     return False
 
@@ -132,6 +173,11 @@ def _find_matching_application(db: Session, extraction: EmailExtraction) -> Appl
             if app.role.strip().lower() == "unknown":
                 app.role = role
                 return app
+
+    # 4. If a follow-up email (Assessment/Interview/Rejected) omits the role ('Unknown')
+    #    and there is uniquely ONE existing application at that company, link them unambiguously.
+    if extraction.category in _FOLLOWUP_CATEGORIES and role_lower == "unknown" and len(company_apps) == 1:
+        return company_apps[0]
 
     return None
 
@@ -263,14 +309,34 @@ async def sync_emails_pipeline(
         try:
             output = llm_extractor.extract(raw_email)
             extraction = output.extraction
-            needs_review = extraction.confidence_score < cfg.email_confidence_threshold
+            low_confidence = extraction.confidence_score < cfg.email_confidence_threshold
 
-            app, _ = _upsert_application(
+            app, created = _upsert_application(
                 db=db,
                 extraction=extraction,
                 received_at=raw_email.received_at,
-                needs_review=needs_review,
+                needs_review=low_confidence,
             )
+
+            # Human-in-the-loop safeguard: if an Assessment/Interview/Rejected email created a brand-new
+            # row without matching any prior Applied application, flag it for review while preserving
+            # its extracted stage so the user can merge/reassign or confirm it.
+            orphan_followup = created and extraction.category in _FOLLOWUP_CATEGORIES
+            needs_review = low_confidence or orphan_followup
+
+            # If an Applied email arrives later (e.g., across incremental batches) and matches an
+            # orphan high-confidence follow-up row, clear the orphan review flag automatically.
+            if not created and extraction.category == "Applied" and not low_confidence:
+                existing_emails = list(
+                    db.scalars(select(Email).where(Email.application_id == app.id)).all()
+                )
+                for prev_email in existing_emails:
+                    if (
+                        prev_email.needs_review
+                        and prev_email.category in _FOLLOWUP_CATEGORIES
+                        and prev_email.confidence_score >= cfg.email_confidence_threshold
+                    ):
+                        prev_email.needs_review = False
 
             email_record = Email(
                 application_id=app.id,
@@ -292,6 +358,10 @@ async def sync_emails_pipeline(
             if needs_review:
                 needs_review_count += 1
 
+            reasoning = extraction.reasoning
+            if orphan_followup and not low_confidence:
+                reasoning = f"{reasoning} [Flagged for review: no matching Applied application found]"
+
             items.append(
                 SyncEmailItemResult(
                     gmail_id=raw_email.gmail_id,
@@ -301,7 +371,7 @@ async def sync_emails_pipeline(
                     category=extraction.category,
                     confidence_score=extraction.confidence_score,
                     needs_review=needs_review,
-                    reasoning=extraction.reasoning,
+                    reasoning=reasoning,
                 )
             )
         except Exception as exc:

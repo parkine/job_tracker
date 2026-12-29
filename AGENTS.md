@@ -21,6 +21,7 @@ Every architectural choice, code pattern, and documentation file must reflect th
    - Always use parameterized SQL queries in the chatbot's `query_applications_sql` tool (never execute raw LLM-generated SQL strings directly against the database).
 6. **Verify Before Moving On:** After completing each phase in `SPEC.md`, write and run a quick `pytest` check or `curl` verification before starting the next phase.
 7. **Explain Trade-offs Concisely:** Whenever we make a key design choice (e.g., chunk size, similarity threshold, hybrid routing), briefly note it in `DECISIONS.md` so the user can reference it during technical interviews.
+8. **Generalize — Never Overfit:** Design prompts, matching logic, and parsers to work universally across any user's inbox, companies, and role types. Do not add one-off hardcoded rules, company-specific hacks, or narrow domain word lists (e.g., internship/season-specific stop words) tailored only to a single user's data—prefer general invariants and surface genuinely ambiguous edge cases to the human-in-the-loop review flow instead.
 
 ---
 

@@ -34,7 +34,9 @@ _PHONE_RE = re.compile(
 # Conservative street address pattern (e.g., "1234 Main St", "500 Oak Avenue Apt 4B").
 _ADDRESS_RE = re.compile(
     r"\b\d{1,6}\s+[A-Z][a-zA-Z0-9.\- ]{1,40}\s+"
-    r"(?:Street|St\.?|Avenue|Ave\.?|Boulevard|Blvd\.?|Road|Rd\.?|Drive|Dr\.?|Lane|Ln\.?|Way|Court|Ct\.?|Parkway|Pkwy\.?)"
+    r"(?:Street|St\.?|Avenue|Ave\.?|Boulevard|Blvd\.?|Road|Rd\.?|Drive|Dr\.?|Lane|Ln\.?|"
+    r"Way|Court|Ct\.?|Parkway|Pkwy\.?|Row|Place|Pl\.?|Plaza|Circle|Cir\.?|"
+    r"Terrace|Ter\.?|Trail|Trl\.?|Loop|Highway|Hwy\.?)"
     r"(?:\s*,?\s*(?:Apt|Suite|Ste|Unit|#)\s*[A-Za-z0-9-]+)?\b"
 )
 _URL_RE = re.compile(r"https?://[^\s<>\"')]+", re.IGNORECASE)

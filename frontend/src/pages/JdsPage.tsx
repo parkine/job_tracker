@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Check,
+  CheckCircle2,
   Copy,
   FileText,
   Hash,
   Layers,
   MapPin,
   Search,
+  Trash2,
   Wallet,
   X,
   XCircle,
 } from "lucide-react";
 import type { AppRoute } from "../App";
-import { fetchJdDocuments } from "../api";
+import { deleteApplicationJd, deleteUnassignedDocument, fetchJdDocuments } from "../api";
 import { PrimaryNav } from "../components/PrimaryNav";
 import { StatusBadge } from "../components/StatusBadge";
 import type { JDDocument } from "../types";
@@ -39,19 +41,25 @@ export function JdsPage({ onNavigate, initialApplicationId = null }: JdsPageProp
   const [docs, setDocs] = useState<JDDocument[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: "success" | "error"; message: string } | null>(
+    null
+  );
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"full" | "chunks">("full");
   const [copied, setCopied] = useState<boolean>(false);
+  const [confirmingDelete, setConfirmingDelete] = useState<boolean>(false);
+  const [deleting, setDeleting] = useState<boolean>(false);
 
   const loadDocuments = useCallback(async () => {
     setLoading(true);
-    setError(null);
     try {
       const items = await fetchJdDocuments(searchQuery);
       setDocs(items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load Job Descriptions.");
+      setNotice({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to load Job Descriptions.",
+      });
     } finally {
       setLoading(false);
     }
@@ -84,6 +92,10 @@ export function JdsPage({ onNavigate, initialApplicationId = null }: JdsPageProp
     [docs, selectedKey]
   );
 
+  useEffect(() => {
+    setConfirmingDelete(false);
+  }, [selectedKey]);
+
   const formattedBlocks = useMemo(
     () => (selectedDoc ? formatJdBlocks(selectedDoc.full_text) : []),
     [selectedDoc]
@@ -97,6 +109,34 @@ export function JdsPage({ onNavigate, initialApplicationId = null }: JdsPageProp
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       // Clipboard API may be unavailable in non-HTTPS contexts
+    }
+  };
+
+  const handleDeleteJd = async () => {
+    if (!selectedDoc) return;
+    setDeleting(true);
+    setNotice(null);
+    try {
+      if (selectedDoc.application_id !== null) {
+        await deleteApplicationJd(selectedDoc.application_id);
+      } else {
+        await deleteUnassignedDocument(selectedDoc.filename);
+      }
+      setConfirmingDelete(false);
+      setNotice({
+        type: "success",
+        message: `Deleted JD "${selectedDoc.filename}"${
+          selectedDoc.company ? ` from ${selectedDoc.company} — ${selectedDoc.role}` : ""
+        }.`,
+      });
+      await loadDocuments();
+    } catch (err) {
+      setNotice({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to delete JD.",
+      });
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -137,15 +177,25 @@ export function JdsPage({ onNavigate, initialApplicationId = null }: JdsPageProp
       </header>
 
       <main className="mx-auto max-w-[1440px] space-y-4 px-4 py-6 sm:px-6">
-        {error && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
+        {notice && (
+          <div
+            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
+              notice.type === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                : "border-rose-200 bg-rose-50 text-rose-800"
+            }`}
+          >
             <div className="flex items-center gap-2">
-              <XCircle className="h-4 w-4 shrink-0 text-rose-600" />
-              <span>{error}</span>
+              {notice.type === "success" ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              ) : (
+                <XCircle className="h-4 w-4 shrink-0 text-rose-600" />
+              )}
+              <span>{notice.message}</span>
             </div>
             <button
               type="button"
-              onClick={() => setError(null)}
+              onClick={() => setNotice(null)}
               className="text-xs underline opacity-75 hover:opacity-100"
             >
               Dismiss
@@ -304,7 +354,7 @@ export function JdsPage({ onNavigate, initialApplicationId = null }: JdsPageProp
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex flex-wrap shrink-0 items-center gap-2">
                       <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
                         <button
                           type="button"
@@ -349,6 +399,37 @@ export function JdsPage({ onNavigate, initialApplicationId = null }: JdsPageProp
                           </>
                         )}
                       </button>
+
+                      {confirmingDelete ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={deleting}
+                            onClick={() => void handleDeleteJd()}
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            {deleting ? "Deleting..." : "Confirm Delete"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deleting}
+                            onClick={() => setConfirmingDelete(false)}
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            Keep
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingDelete(true)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

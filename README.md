@@ -92,7 +92,7 @@ docker compose up --build
 
 ### 3. Local Development Commands
 ```bash
-# Run backend unit & API tests (53 tests)
+# Run backend unit & API tests (55 tests)
 pytest backend/tests -v
 
 # Run frontend dev server with hot reload (proxies /api -> localhost:8000)
@@ -117,11 +117,14 @@ python evals/run_evals.py
 | `DELETE` | `/api/applications/{id}` | Delete an accidentally ingested/created application row (cascades linked emails & JD chunks) |
 | `GET` | `/api/emails` | List all fetched emails newest-first with linked application metadata (`?category=`, `?needs_review=`, `?search=`) |
 | `PATCH` | `/api/emails/{id}` | Reassign a fetched email to another application and/or update its category & review status |
+| `DELETE` | `/api/emails/{id}` | Delete an unwanted synced email row from the local tracker |
 | `POST` | `/api/applications/{id}/upload-jd` | Manual row-level JD PDF upload, recursive chunking, and 768-dim `pgvector` indexing |
+| `DELETE` | `/api/applications/{id}/jd` | Delete an application's indexed JD PDF chunks (preserving email chunks) and clear `jd_filename` |
 | `POST` | `/api/upload-jd-auto` | Global JD PDF upload: exact `job_id` match first, LLM fallback (`>= 0.85` auto-link vs unassigned) |
 | `GET` | `/api/documents` | List all uploaded JD PDFs (linked & unassigned) with stitched full text and RAG chunks (`?search=`) |
 | `GET` | `/api/documents/unassigned` | List unassigned JD PDFs (`application_id IS NULL`) awaiting dropdown linking |
 | `PATCH` | `/api/documents/{filename}/assign` | Link an unassigned PDF's embedded chunks to an `application_id` |
+| `DELETE` | `/api/documents/unassigned/{filename}` | Delete an unassigned JD PDF's embedded chunks from the queue |
 | `POST` | `/api/chat` | Hybrid SQL + Vector RAG assistant returning `{ answer, citations, tools_used, model_name, latency_ms }` |
 
 ---

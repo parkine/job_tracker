@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -138,3 +138,26 @@ def update_email(
     )
     assert refreshed is not None
     return _to_email_detail(refreshed)
+
+
+@router.delete("/{email_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_email(
+    email_id: int,
+    db: Session = Depends(get_db),
+) -> Response:
+    """Permanently delete a synced email row from the local tracker database."""
+    email = db.scalar(
+        select(Email).options(selectinload(Email.application)).where(Email.id == email_id)
+    )
+    if email is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Email {email_id} not found.",
+        )
+
+    parent_app = email.application
+    db.delete(email)
+    if parent_app is not None:
+        parent_app.last_updated = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

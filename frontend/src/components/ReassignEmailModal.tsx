@@ -1,6 +1,8 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, Link2, Search, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Link2, Trash2, X } from "lucide-react";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 import type { Application, EmailCategory, EmailDetail, EmailUpdate } from "../types";
+import { ApplicationPicker } from "./ApplicationPicker";
 
 const EMAIL_CATEGORIES: EmailCategory[] = [
   "Applied",
@@ -15,6 +17,7 @@ interface ReassignEmailModalProps {
   applications: Application[];
   onClose: () => void;
   onSave: (emailId: number, payload: EmailUpdate) => Promise<void>;
+  onDelete: (email: EmailDetail) => Promise<void>;
 }
 
 export function ReassignEmailModal({
@@ -22,14 +25,17 @@ export function ReassignEmailModal({
   applications,
   onClose,
   onSave,
+  onDelete,
 }: ReassignEmailModalProps) {
   const [selectedAppId, setSelectedAppId] = useState<number | null>(email.application_id);
   const [category, setCategory] = useState<EmailCategory>(email.category);
   const [markReviewed, setMarkReviewed] = useState<boolean>(email.needs_review);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [query, setQuery] = useState("");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEscapeKey(onClose, saving || deleting);
 
   const sortedApps = useMemo(() => {
     const curCompany = (email.application_company ?? "").toLowerCase();
@@ -41,22 +47,6 @@ export function ReassignEmailModal({
       return a.company.localeCompare(b.company);
     });
   }, [applications, email.application_company]);
-
-  const filteredApps = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return sortedApps;
-    return sortedApps.filter(
-      (a) =>
-        a.company.toLowerCase().includes(q) ||
-        a.role.toLowerCase().includes(q) ||
-        (a.job_id ?? "").toLowerCase().includes(q)
-    );
-  }, [sortedApps, query]);
-
-  const selectedApp = useMemo(
-    () => applications.find((a) => a.id === selectedAppId) ?? null,
-    [applications, selectedAppId]
-  );
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -77,6 +67,19 @@ export function ReassignEmailModal({
       setError(err instanceof Error ? err.message : "Failed to update email.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteClick = async () => {
+    setError(null);
+    setDeleting(true);
+    try {
+      await onDelete(email);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete email.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -125,81 +128,16 @@ export function ReassignEmailModal({
               Assigned Job Application
             </label>
 
-            <button
-              type="button"
-              onClick={() => setPickerOpen((open) => !open)}
-              className="flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-xs text-slate-800 hover:bg-slate-50 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-            >
-              <span className="min-w-0 flex-1">
-                {selectedApp ? (
-                  <span className="block break-words">
-                    <span className="font-semibold text-slate-900">{selectedApp.role}</span>{" "}
-                    <span className="text-slate-500">({selectedApp.status})</span>
-                    <span className="block line-clamp-2 text-[11px] text-slate-600">
-                      {selectedApp.company}
-                      {selectedApp.job_id ? ` · ${selectedApp.job_id}` : ""}
-                    </span>
-                  </span>
-                ) : (
-                  <span className="text-slate-500">Select target job application...</span>
-                )}
-              </span>
-              <ChevronDown
-                className={`h-4 w-4 shrink-0 text-slate-400 transition ${
-                  pickerOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
-
-            {pickerOpen && (
-              <div className="overflow-hidden rounded-lg border border-slate-300 bg-white shadow-sm">
-                <div className="relative border-b border-slate-200 p-2">
-                  <Search className="pointer-events-none absolute left-4 top-4 h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Filter by company, role, or job ID..."
-                    className="w-full rounded-md border border-slate-200 py-1.5 pl-7 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                  />
-                </div>
-                <div className="max-h-48 divide-y divide-slate-100 overflow-y-auto">
-                  {filteredApps.length === 0 ? (
-                    <div className="px-3 py-3 text-center text-xs text-slate-500">
-                      No matching job applications.
-                    </div>
-                  ) : (
-                    filteredApps.map((app) => {
-                      const isSelected = app.id === selectedAppId;
-                      return (
-                        <button
-                          key={app.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedAppId(app.id);
-                            setPickerOpen(false);
-                          }}
-                          className={`block w-full px-3 py-2 text-left text-xs transition hover:bg-indigo-50/70 ${
-                            isSelected ? "bg-indigo-50" : "bg-white"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-900">{app.company}</span>
-                            <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                              {app.status}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 line-clamp-2 break-words text-[11px] text-slate-600">
-                            {app.role}
-                            {app.job_id ? ` · ${app.job_id}` : ""}
-                          </div>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            )}
+            <ApplicationPicker
+              applications={sortedApps}
+              selectedId={selectedAppId}
+              onChange={setSelectedAppId}
+              placeholder="Select target job application..."
+              ariaLabel="Assigned job application"
+              tone="indigo"
+              dropdownMode="inline"
+              disabled={saving}
+            />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -232,22 +170,67 @@ export function ReassignEmailModal({
             </label>
           )}
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving || !selectedAppId}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-            >
-              <Link2 className="h-3.5 w-3.5" />
-              {saving ? "Saving..." : "Save Reassignment"}
-            </button>
+          <div className="space-y-2 border-t border-slate-200 pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {confirmingDelete ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={deleting || saving}
+                      onClick={() => void handleDeleteClick()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {deleting ? "Deleting..." : "Confirm Delete"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => setConfirmingDelete(false)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      Keep
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setConfirmingDelete(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Email
+                  </button>
+                )}
+              </div>
+
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  disabled={saving || deleting}
+                  onClick={onClose}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || deleting || !selectedAppId}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  {saving ? "Saving..." : "Save Reassignment"}
+                </button>
+              </div>
+            </div>
+
+            {confirmingDelete && (
+              <p className="text-[11px] text-rose-700">
+                Removes this email from your local tracker (unlabel in Gmail to avoid re-syncing it).
+              </p>
+            )}
           </div>
         </form>
       </div>
