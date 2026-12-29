@@ -87,6 +87,7 @@ def test_jd_match_prompt_loads():
     prompt = load_prompt("jd_match_v1")
     assert "0.85" in prompt
     assert "matched_application_id" in prompt
+    assert "The Walt Disney Company" in prompt
 
 
 def test_upload_jd_auto_exact_job_id_skips_llm_and_links(auto_match_env):
@@ -402,3 +403,67 @@ def test_direct_upload_backfills_job_id_without_overwriting_existing(auto_match_
         assert stripe_row.location == "Remote (US)"
         assert ns_row is not None and ns_row.job_id == "REQ-88421"
         assert ns_row.location == "New York, NY (On-site)"
+
+
+def test_upload_jd_auto_matches_rejected_app_and_page2_job_id(auto_match_env):
+    client, session_factory, _, _ = auto_match_env
+    with session_factory() as db:
+        disney = Application(
+            company="Disney",
+            role="Data Science Intern",
+            job_id="10123456",
+            status="Rejected",
+        )
+        db.add(disney)
+        db.commit()
+        disney_id = disney.id
+
+    stub_matcher = StubJDMatcher(
+        JDMatchResult(matched_application_id=None, confidence_score=0.0, reasoning="Should not run")
+    )
+    app.dependency_overrides[get_jd_matcher] = lambda: stub_matcher
+
+    # Put the requisition ID on Page 2 of a JD titled under "The Walt Disney Company".
+    pdf_bytes = _build_minimal_pdf(
+        [
+            "The Walt Disney Company — Data Science Intern\nLocation: Burbank, CA (Hybrid)",
+            "Posting Details\nJob Requisition ID: 10123456\nPay Range: $38 - $44/hr.",
+        ]
+    )
+    resp = client.post(
+        "/api/upload-jd-auto",
+        files={"file": ("disney_ds_intern.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["status"] == "auto_linked"
+    assert body["match_method"] == "exact_job_id"
+    assert body["matched_application_id"] == disney_id
+    assert body["confidence_score"] == 1.0
+    assert body["extracted_location"] == "Burbank, CA (Hybrid)"
+    assert body["extracted_salary_min"] == 38
+    assert body["extracted_salary_max"] == 44
+    assert stub_matcher.call_count == 0
+
+
+def test_extract_location_heuristic_strips_street_zip_and_country():
+    from backend.services.rag import extract_location_heuristic
+
+    assert (
+        extract_location_heuristic("Location: 3000 Directors Row, Austin, TX 78701, United States")
+        == "Austin, TX"
+    )
+    assert (
+        extract_location_heuristic(
+            "Work Location: 20 Commerce Pkwy, Suite 400, Collierville, TN 38017, United States (Hybrid)"
+        )
+        == "Collierville, TN (Hybrid)"
+    )
+    assert (
+        extract_location_heuristic("Location: Pensacola, FL, United States (Hybrid)")
+        == "Pensacola, FL (Hybrid)"
+    )
+    assert (
+        extract_location_heuristic("Location: Seattle, WA or New York, NY (Hybrid)")
+        == "Seattle, WA or New York, NY (Hybrid)"
+    )

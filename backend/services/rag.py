@@ -149,6 +149,25 @@ def extract_salary_heuristic(text: str) -> tuple[int | None, int | None]:
     return first, first
 
 
+_STREET_PREFIX_RE = re.compile(r"^\d{1,6}\s+[^,]+,\s*")
+_SUITE_PREFIX_RE = re.compile(r"^(?:Suite|Ste\.?|Apt\.?|Unit|Floor|Fl\.?|Bldg\.?)\s+[A-Za-z0-9#-]+,\s*", re.IGNORECASE)
+_STATE_ZIP_RE = re.compile(r"\b([A-Z]{2})\s+\d{5}(?:-\d{4})?\b")
+_COUNTRY_SUFFIX_RE = re.compile(r",\s*(?:United\s+States(?:\s+of\s+America)?|U\.?S\.?A\.?)\b", re.IGNORECASE)
+
+
+def normalize_location_text(raw: str) -> str:
+    """Trim leading street addresses, ZIP codes, and ', United States' boilerplate to concise 'City, ST'."""
+    cleaned = " ".join(raw.strip().strip(".,").split())
+    if not cleaned:
+        return ""
+    cleaned = _STREET_PREFIX_RE.sub("", cleaned)
+    cleaned = _SUITE_PREFIX_RE.sub("", cleaned)
+    cleaned = _STATE_ZIP_RE.sub(r"\1", cleaned)
+    cleaned = _COUNTRY_SUFFIX_RE.sub("", cleaned)
+    cleaned = " ".join(cleaned.strip().strip(".,").split())
+    return cleaned[:255]
+
+
 def extract_location_heuristic(text: str) -> str | None:
     """Fast deterministic extraction for explicit 'Location: ...' header lines on JD Page 1."""
     if not text:
@@ -156,8 +175,8 @@ def extract_location_heuristic(text: str) -> str | None:
     match = _LOCATION_LINE_RE.search(text[:3500])
     if not match:
         return None
-    cleaned = " ".join(match.group(1).strip().strip(".,").split())
-    return cleaned[:255] if cleaned else None
+    cleaned = normalize_location_text(match.group(1))
+    return cleaned or None
 
 
 def extract_job_id_heuristic(text: str, filename: str | None = None) -> str | None:
@@ -549,7 +568,8 @@ class GeminiJDMatcher:
 
         candidate_lines = [
             f"- id={app.id} | company={app.company} | role={app.role} | "
-            f"job_id={app.job_id or 'None'} | status={app.status}"
+            f"job_id={app.job_id or 'None'} | status={app.status} | "
+            f"has_jd={'yes' if app.jd_filename else 'no'}"
             for app in candidates
         ]
         user_message = (
@@ -636,14 +656,19 @@ def ingest_jd_pdf_auto(
                 f"Invalid embedding dimensionality: expected {cfg.rag_embedding_dims}, got {len(vec)}."
             )
 
-    # Fetch candidate applications (open/non-rejected first for priority).
+    # Include all applications (open & without JD prioritized first, keeping Rejected/Declined matchable).
     all_apps = list(
         db.scalars(
             select(Application).order_by(Application.last_updated.desc(), Application.id.desc())
         ).all()
     )
-    open_apps = [a for a in all_apps if a.status != "Rejected"]
-    candidates = open_apps if open_apps else all_apps
+    candidates = sorted(
+        all_apps,
+        key=lambda a: (
+            1 if a.status in ("Rejected", "Declined") else 0,
+            1 if a.jd_filename else 0,
+        ),
+    )
     candidate_by_id = {app.id: app for app in candidates}
 
     matched_app: Application | None = None
@@ -654,7 +679,7 @@ def ingest_jd_pdf_auto(
     extracted_job_id: str | None = None
 
     if candidates:
-        exact_match = _find_exact_job_id_match(candidates, safe_name, page1_text)
+        exact_match = _find_exact_job_id_match(candidates, safe_name, full_text)
         if exact_match is not None:
             matched_app = exact_match
             match_method = "exact_job_id"

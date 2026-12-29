@@ -42,6 +42,38 @@ def _utcnow() -> datetime:
 _LEGAL_SUFFIXES = frozenset(
     {"inc", "llc", "ltd", "corp", "corporation", "co", "company", "plc", "lp", "llp"}
 )
+_GENERIC_SINGLE_COMPANY_TOKENS = frozenset(
+    {
+        "global",
+        "united",
+        "health",
+        "capital",
+        "systems",
+        "digital",
+        "solutions",
+        "partners",
+        "services",
+        "analytics",
+        "software",
+        "financial",
+        "american",
+        "national",
+        "international",
+        "technologies",
+        "technology",
+        "holdings",
+        "ventures",
+        "consulting",
+        "networks",
+        "studios",
+        "media",
+        "group",
+        "credit",
+        "union",
+        "enterprise",
+        "enterprises",
+    }
+)
 
 
 def _normalize_label(value: str) -> str:
@@ -49,34 +81,42 @@ def _normalize_label(value: str) -> str:
 
 
 def _company_tokens(name: str) -> list[str]:
-    """Normalize company name into lowercase alphanumeric tokens, stripping apostrophes & legal suffixes."""
+    """Normalize company name into lowercase alphanumeric tokens, stripping articles, apostrophes & legal suffixes."""
     cleaned = name.lower().replace("’", "'").replace("‘", "'")
     # Remove apostrophes inside words so "Papa John's" and "Papa Johns" both tokenize as ["papa", "johns"].
     cleaned = cleaned.replace("'", "")
     tokens = re.findall(r"[a-z0-9]+", cleaned)
+    if len(tokens) > 1 and tokens[0] == "the":
+        tokens.pop(0)
     while len(tokens) > 1 and tokens[-1] in _LEGAL_SUFFIXES:
         tokens.pop()
     return tokens
 
 
 def _companies_match(name_a: str, name_b: str) -> bool:
-    """Return True when two employer names refer to the same company despite punctuation/suffix variants."""
+    """Return True when two employer names refer to the same company despite punctuation/brand variants."""
     tokens_a = _company_tokens(name_a)
     tokens_b = _company_tokens(name_b)
     if not tokens_a or not tokens_b:
         return name_a.strip().lower() == name_b.strip().lower()
 
-    # Exact match after punctuation/apostrophe/legal-suffix normalization
-    # (e.g., "Papa John's" == "Papa Johns", "7-Eleven" == "7 Eleven", "Acme, Inc." == "Acme").
+    # Exact match after punctuation/apostrophe/article/legal-suffix normalization
+    # (e.g., "Papa John's" == "Papa Johns", "The Walt Disney Company" == "Walt Disney", "Acme, Inc." == "Acme").
     if "".join(tokens_a) == "".join(tokens_b):
         return True
 
-    # Whole-token prefix match when shorter name is sufficiently specific
-    # (e.g., "Navy Federal" -> "Navy Federal Credit Union", "Barracuda" -> "Barracuda Networks").
+    # Contiguous whole-token subsequence match when shorter name is sufficiently distinctive
+    # (e.g., "Disney" in "Walt Disney", "Navy Federal" in "Navy Federal Credit Union",
+    # "Barracuda" in "Barracuda Networks"), excluding generic single words like "Global" or "Health".
     shorter, longer = (tokens_a, tokens_b) if len(tokens_a) <= len(tokens_b) else (tokens_b, tokens_a)
-    if longer[: len(shorter)] == shorter:
-        if len(shorter) >= 2 or len(shorter[0]) >= 6:
-            return True
+    is_distinctive = len(shorter) >= 2 or (
+        len(shorter[0]) >= 6 and shorter[0] not in _GENERIC_SINGLE_COMPANY_TOKENS
+    )
+    if is_distinctive:
+        span = len(shorter)
+        for idx in range(len(longer) - span + 1):
+            if longer[idx : idx + span] == shorter:
+                return True
 
     return False
 
