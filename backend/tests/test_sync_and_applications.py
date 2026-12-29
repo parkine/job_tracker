@@ -838,3 +838,117 @@ def test_company_name_normalization_merges_punctuation_and_suffix_variants(test_
     assert len(apps) == 1
     assert apps[0]["status"] == "Rejected"
     assert apps[0]["email_count"] == 2
+
+
+def test_orphan_followup_flagged_for_review_and_unknown_role_links_unique_company(
+    test_client_and_session,
+):
+    client, _ = test_client_and_session
+
+    batch1_emails = [
+        RawEmail(
+            gmail_id="acme_applied",
+            subject="Application Received: Software Engineer",
+            sender="Acme Analytics <careers@acme-analytics.example.com>",
+            received_at=datetime(2026, 12, 10, 9, 0, 0),
+            body="Thank you for applying to Software Engineer.",
+        ),
+        RawEmail(
+            gmail_id="acme_unknown_role_assessment",
+            subject="Online Assessment Invitation - Acme Analytics",
+            sender="Acme Analytics <assessments@acme-analytics.example.com>",
+            received_at=datetime(2026, 12, 12, 9, 0, 0),
+            body="Please complete your coding assessment for your recent application at Acme Analytics.",
+        ),
+        RawEmail(
+            gmail_id="orphan_assessment",
+            subject="Complete your HireVue assessment",
+            sender="HireVue <donotreply@hirevue.example.com>",
+            received_at=datetime(2026, 12, 13, 9, 0, 0),
+            body="Complete your video assessment for Cloud ML Intern at Nimbus Labs.",
+        ),
+    ]
+    batch1_extractions = {
+        "acme_applied": EmailExtraction(
+            company="Acme Analytics",
+            role="Software Engineer",
+            job_id=None,
+            category="Applied",
+            confidence_score=0.95,
+            reasoning="Applied to Acme Analytics.",
+        ),
+        "acme_unknown_role_assessment": EmailExtraction(
+            company="Acme Analytics",
+            role="Unknown",
+            job_id=None,
+            category="Assessment",
+            confidence_score=0.94,
+            reasoning="Assessment invite from Acme Analytics without role title.",
+        ),
+        "orphan_assessment": EmailExtraction(
+            company="Nimbus Labs",
+            role="Cloud ML Intern",
+            job_id=None,
+            category="Assessment",
+            confidence_score=0.93,
+            reasoning="Assessment invite from Nimbus Labs.",
+        ),
+    }
+
+    app.dependency_overrides[get_mcp_client] = lambda: FakeMCPClient(batch1_emails)
+    app.dependency_overrides[get_email_extractor] = lambda: FakeEmailExtractor(batch1_extractions)
+
+    r1 = client.post("/api/sync-emails", json={"max_results": 10})
+    assert r1.status_code == 200
+    assert r1.json()["needs_review_count"] == 1
+
+    apps = client.get("/api/applications").json()
+    assert len(apps) == 2
+
+    # Follow-up with role='Unknown' linked unambiguously to the single Acme Analytics application.
+    acme = next(a for a in apps if a["company"] == "Acme Analytics")
+    assert acme["status"] == "Assessment"
+    assert acme["email_count"] == 2
+    assert acme["needs_review"] is False
+
+    # Orphan assessment with no matching Applied row keeps its Assessment stage AND flags Needs Review.
+    nimbus = next(a for a in apps if a["company"] == "Nimbus Labs")
+    assert nimbus["status"] == "Assessment"
+    assert nimbus["email_count"] == 1
+    assert nimbus["needs_review"] is True
+
+    flagged = client.get("/api/applications", params={"status": "Needs Review"}).json()
+    assert [a["company"] for a in flagged] == ["Nimbus Labs"]
+
+    # Later batch brings the matching Applied email -> attaches and auto-clears orphan review flag.
+    batch2_emails = [
+        RawEmail(
+            gmail_id="nimbus_applied_later",
+            subject="Thanks for applying - Cloud ML Intern at Nimbus Labs",
+            sender="Nimbus Labs <careers@nimbuslabs.example.com>",
+            received_at=datetime(2026, 12, 8, 9, 0, 0),
+            body="We received your application for Cloud ML Intern.",
+        ),
+    ]
+    batch2_extractions = {
+        "nimbus_applied_later": EmailExtraction(
+            company="Nimbus Labs",
+            role="Cloud ML Intern",
+            job_id=None,
+            category="Applied",
+            confidence_score=0.96,
+            reasoning="Applied to Nimbus Labs.",
+        ),
+    }
+    app.dependency_overrides[get_mcp_client] = lambda: FakeMCPClient(batch2_emails)
+    app.dependency_overrides[get_email_extractor] = lambda: FakeEmailExtractor(batch2_extractions)
+
+    r2 = client.post("/api/sync-emails", json={"max_results": 10})
+    assert r2.status_code == 200
+
+    apps_after = client.get("/api/applications").json()
+    nimbus_after = next(a for a in apps_after if a["company"] == "Nimbus Labs")
+    assert nimbus_after["status"] == "Assessment"
+    assert nimbus_after["email_count"] == 2
+    assert nimbus_after["applied_date"].startswith("2026-12-08")
+    assert nimbus_after["needs_review"] is False

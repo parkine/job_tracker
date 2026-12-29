@@ -33,6 +33,7 @@ _STATUS_RANK: dict[str, int] = {
     "Rejected": 5,
     "Declined": 6,
 }
+_FOLLOWUP_CATEGORIES = frozenset({"Assessment", "Interview", "Rejected"})
 
 
 def _utcnow() -> datetime:
@@ -173,6 +174,11 @@ def _find_matching_application(db: Session, extraction: EmailExtraction) -> Appl
                 app.role = role
                 return app
 
+    # 4. If a follow-up email (Assessment/Interview/Rejected) omits the role ('Unknown')
+    #    and there is uniquely ONE existing application at that company, link them unambiguously.
+    if extraction.category in _FOLLOWUP_CATEGORIES and role_lower == "unknown" and len(company_apps) == 1:
+        return company_apps[0]
+
     return None
 
 
@@ -303,14 +309,34 @@ async def sync_emails_pipeline(
         try:
             output = llm_extractor.extract(raw_email)
             extraction = output.extraction
-            needs_review = extraction.confidence_score < cfg.email_confidence_threshold
+            low_confidence = extraction.confidence_score < cfg.email_confidence_threshold
 
-            app, _ = _upsert_application(
+            app, created = _upsert_application(
                 db=db,
                 extraction=extraction,
                 received_at=raw_email.received_at,
-                needs_review=needs_review,
+                needs_review=low_confidence,
             )
+
+            # Human-in-the-loop safeguard: if an Assessment/Interview/Rejected email created a brand-new
+            # row without matching any prior Applied application, flag it for review while preserving
+            # its extracted stage so the user can merge/reassign or confirm it.
+            orphan_followup = created and extraction.category in _FOLLOWUP_CATEGORIES
+            needs_review = low_confidence or orphan_followup
+
+            # If an Applied email arrives later (e.g., across incremental batches) and matches an
+            # orphan high-confidence follow-up row, clear the orphan review flag automatically.
+            if not created and extraction.category == "Applied" and not low_confidence:
+                existing_emails = list(
+                    db.scalars(select(Email).where(Email.application_id == app.id)).all()
+                )
+                for prev_email in existing_emails:
+                    if (
+                        prev_email.needs_review
+                        and prev_email.category in _FOLLOWUP_CATEGORIES
+                        and prev_email.confidence_score >= cfg.email_confidence_threshold
+                    ):
+                        prev_email.needs_review = False
 
             email_record = Email(
                 application_id=app.id,
@@ -332,6 +358,10 @@ async def sync_emails_pipeline(
             if needs_review:
                 needs_review_count += 1
 
+            reasoning = extraction.reasoning
+            if orphan_followup and not low_confidence:
+                reasoning = f"{reasoning} [Flagged for review: no matching Applied application found]"
+
             items.append(
                 SyncEmailItemResult(
                     gmail_id=raw_email.gmail_id,
@@ -341,7 +371,7 @@ async def sync_emails_pipeline(
                     category=extraction.category,
                     confidence_score=extraction.confidence_score,
                     needs_review=needs_review,
-                    reasoning=extraction.reasoning,
+                    reasoning=reasoning,
                 )
             )
         except Exception as exc:
