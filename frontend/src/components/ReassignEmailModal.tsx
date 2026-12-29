@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, Link2, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Link2, Trash2, X } from "lucide-react";
 import type { Application, EmailCategory, EmailDetail, EmailUpdate } from "../types";
 import { ApplicationPicker } from "./ApplicationPicker";
 
@@ -16,6 +16,7 @@ interface ReassignEmailModalProps {
   applications: Application[];
   onClose: () => void;
   onSave: (emailId: number, payload: EmailUpdate) => Promise<void>;
+  onDelete: (email: EmailDetail) => Promise<void>;
 }
 
 export function ReassignEmailModal({
@@ -23,10 +24,13 @@ export function ReassignEmailModal({
   applications,
   onClose,
   onSave,
+  onDelete,
 }: ReassignEmailModalProps) {
   const [selectedAppId, setSelectedAppId] = useState<number | null>(email.application_id);
   const [category, setCategory] = useState<EmailCategory>(email.category);
   const [markReviewed, setMarkReviewed] = useState<boolean>(email.needs_review);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,6 +64,19 @@ export function ReassignEmailModal({
       setError(err instanceof Error ? err.message : "Failed to update email.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteClick = async () => {
+    setError(null);
+    setDeleting(true);
+    try {
+      await onDelete(email);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete email.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -150,22 +167,67 @@ export function ReassignEmailModal({
             </label>
           )}
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving || !selectedAppId}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-            >
-              <Link2 className="h-3.5 w-3.5" />
-              {saving ? "Saving..." : "Save Reassignment"}
-            </button>
+          <div className="space-y-2 border-t border-slate-200 pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {confirmingDelete ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={deleting || saving}
+                      onClick={() => void handleDeleteClick()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {deleting ? "Deleting..." : "Confirm Delete"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleting}
+                      onClick={() => setConfirmingDelete(false)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      Keep
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setConfirmingDelete(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Email
+                  </button>
+                )}
+              </div>
+
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  disabled={saving || deleting}
+                  onClick={onClose}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || deleting || !selectedAppId}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  {saving ? "Saving..." : "Save Reassignment"}
+                </button>
+              </div>
+            </div>
+
+            {confirmingDelete && (
+              <p className="text-[11px] text-rose-700">
+                Removes this email from your local tracker (unlabel in Gmail to avoid re-syncing it).
+              </p>
+            )}
           </div>
         </form>
       </div>

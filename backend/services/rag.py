@@ -1049,6 +1049,59 @@ def assign_document_to_application(
     )
 
 
+def delete_application_jd(db: Session, application_id: int) -> int:
+    """Remove all indexed JD PDF chunks for an application (preserving email chunks) and clear jd_filename."""
+    app = db.get(Application, application_id)
+    if app is None:
+        raise LookupError(f"Application {application_id} not found.")
+
+    chunks = db.scalars(
+        select(DocumentChunk).where(
+            DocumentChunk.application_id == application_id,
+            DocumentChunk.source_type == "jd_pdf",
+        )
+    ).all()
+    if not chunks and not app.jd_filename:
+        raise LookupError(f"Application {application_id} has no uploaded JD.")
+
+    db.execute(
+        delete(DocumentChunk).where(
+            DocumentChunk.application_id == application_id,
+            DocumentChunk.source_type == "jd_pdf",
+        )
+    )
+    app.jd_filename = None
+    app.last_updated = _utcnow()
+    db.commit()
+    logger.info("Deleted JD PDF for application_id=%d (%d chunks)", application_id, len(chunks))
+    return len(chunks)
+
+
+def delete_unassigned_document(db: Session, filename: str) -> int:
+    """Remove all unassigned (application_id IS NULL) JD PDF chunks for a given filename."""
+    safe_name = sanitize_filename(filename)
+    chunks = db.scalars(
+        select(DocumentChunk).where(
+            DocumentChunk.application_id.is_(None),
+            DocumentChunk.source_type == "jd_pdf",
+            DocumentChunk.filename == safe_name,
+        )
+    ).all()
+    if not chunks:
+        raise LookupError(f"No unassigned JD found for filename '{safe_name}'.")
+
+    db.execute(
+        delete(DocumentChunk).where(
+            DocumentChunk.application_id.is_(None),
+            DocumentChunk.source_type == "jd_pdf",
+            DocumentChunk.filename == safe_name,
+        )
+    )
+    db.commit()
+    logger.info("Deleted unassigned JD PDF filename=%s (%d chunks)", safe_name, len(chunks))
+    return len(chunks)
+
+
 def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     dot = sum(a * b for a, b in zip(vec_a, vec_b))
     norm_a = math.sqrt(sum(a * a for a in vec_a))

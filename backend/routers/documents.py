@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from backend.config import Settings, get_settings
@@ -21,6 +21,8 @@ from backend.services.rag import (
     GeminiJDMatcher,
     JDMatcherProvider,
     assign_document_to_application,
+    delete_application_jd,
+    delete_unassigned_document,
     ingest_jd_pdf,
     ingest_jd_pdf_auto,
     list_jd_documents,
@@ -153,3 +155,35 @@ def assign_unassigned_document(
         )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.delete(
+    "/applications/{application_id}/jd",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_application_jd(
+    application_id: int,
+    db: Session = Depends(get_db),
+) -> Response:
+    """Delete an application's indexed JD PDF chunks and clear jd_filename."""
+    try:
+        delete_application_jd(db=db, application_id=application_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/documents/unassigned/{filename}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_unassigned_document(
+    filename: str,
+    db: Session = Depends(get_db),
+) -> Response:
+    """Delete an unassigned JD PDF's embedded chunks from the queue."""
+    try:
+        delete_unassigned_document(db=db, filename=filename)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

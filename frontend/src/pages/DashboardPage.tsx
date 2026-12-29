@@ -39,6 +39,7 @@ export function DashboardPage({ onNavigate, onViewJd }: DashboardPageProps) {
     handleGlobalAutoUpload,
     handleRowUploadJd,
     handleAssignUnassigned,
+    handleDeleteUnassigned,
     handleCreateApplication,
     handleSaveApplication,
     handleMergeApplication,
@@ -98,6 +99,7 @@ export function DashboardPage({ onNavigate, onViewJd }: DashboardPageProps) {
               documents={unassignedDocs}
               applications={allApplications}
               onAssign={handleAssignUnassigned}
+              onDelete={handleDeleteUnassigned}
             />
 
             <ApplicationsTable

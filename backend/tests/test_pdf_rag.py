@@ -443,3 +443,59 @@ def test_list_jd_documents_returns_linked_and_unassigned_with_search(rag_client_
 
     ns_hits = client.get("/api/documents", params={"search": "PyTorch"}).json()
     assert [d["filename"] for d in ns_hits] == ["northstar_ai.pdf"]
+
+
+def test_delete_application_jd_and_unassigned_document(rag_client_and_session):
+    client, session_factory, embedder, northstar_id, _ = rag_client_and_session
+
+    # Upload JD + seed an email chunk on Northstar to confirm email chunks are preserved.
+    ns_pdf = _build_minimal_pdf(["Northstar AI JD — Python, FastAPI, pgvector."])
+    assert (
+        client.post(
+            f"/api/applications/{northstar_id}/upload-jd",
+            files={"file": ("ns_delete_me.pdf", ns_pdf, "application/pdf")},
+        ).status_code
+        == 201
+    )
+    with session_factory() as db:
+        db.add(
+            DocumentChunk(
+                application_id=northstar_id,
+                source_type="email",
+                filename="2026-12-15",
+                chunk_index=1,
+                content="Keep this email chunk.",
+                embedding=embedder.embed_documents(["Keep this email chunk."])[0],
+            )
+        )
+        db.add(
+            DocumentChunk(
+                application_id=None,
+                source_type="jd_pdf",
+                filename="unwanted_orphan.pdf",
+                chunk_index=1,
+                content="Accidental unassigned upload.",
+                embedding=embedder.embed_documents(["Accidental unassigned upload."])[0],
+            )
+        )
+        db.commit()
+
+    # Delete linked JD -> 204, clears jd_filename & jd_pdf chunks while keeping email chunk.
+    assert client.delete(f"/api/applications/{northstar_id}/jd").status_code == 204
+    assert client.delete(f"/api/applications/{northstar_id}/jd").status_code == 404
+    assert client.delete("/api/applications/99999/jd").status_code == 404
+
+    with session_factory() as db:
+        app_row = db.get(Application, northstar_id)
+        assert app_row is not None and app_row.jd_filename is None
+        remaining_chunks = db.scalars(
+            select(DocumentChunk).where(DocumentChunk.application_id == northstar_id)
+        ).all()
+        assert len(remaining_chunks) == 1
+        assert remaining_chunks[0].source_type == "email"
+
+    # Delete unassigned JD -> 204, removes from /api/documents/unassigned and /api/documents.
+    assert client.delete("/api/documents/unassigned/unwanted_orphan.pdf").status_code == 204
+    assert client.delete("/api/documents/unassigned/unwanted_orphan.pdf").status_code == 404
+    assert client.get("/api/documents/unassigned").json() == []
+    assert client.get("/api/documents").json() == []

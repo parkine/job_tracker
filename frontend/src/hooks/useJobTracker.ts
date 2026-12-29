@@ -3,6 +3,7 @@ import {
   assignUnassignedDocument,
   createApplication,
   deleteApplication,
+  deleteUnassignedDocument,
   fetchApplications,
   fetchUnassignedDocuments,
   mergeApplications,
@@ -163,6 +164,23 @@ export function useJobTracker() {
     }
   };
 
+  const handleDeleteUnassigned = async (filename: string) => {
+    setNotice(null);
+    try {
+      await deleteUnassignedDocument(filename);
+      setNotice({
+        type: "success",
+        message: `Deleted unassigned JD "${filename}".`,
+      });
+      await loadData();
+    } catch (err) {
+      setNotice({
+        type: "error",
+        message: err instanceof Error ? err.message : "Failed to delete unassigned document.",
+      });
+    }
+  };
+
   const handleCreateApplication = async (payload: ApplicationCreate) => {
     const created = await createApplication(payload);
     setNotice({
@@ -226,6 +244,7 @@ export function useJobTracker() {
     handleGlobalAutoUpload,
     handleRowUploadJd,
     handleAssignUnassigned,
+    handleDeleteUnassigned,
     handleCreateApplication,
     handleSaveApplication,
     handleMergeApplication,

@@ -12,7 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { AppRoute } from "../App";
-import { fetchApplications, fetchEmails, updateEmail } from "../api";
+import { deleteEmail, fetchApplications, fetchEmails, updateEmail } from "../api";
 import { PrimaryNav } from "../components/PrimaryNav";
 import { ReassignEmailModal } from "../components/ReassignEmailModal";
 import { StatusBadge } from "../components/StatusBadge";
@@ -90,6 +90,15 @@ export function EmailsPage({ onNavigate }: EmailsPageProps) {
     setNotice({
       type: "success",
       message: `Assigned "${updated.subject}" to ${updated.application_company ?? "application"} — ${updated.application_role ?? ""} (${updated.category}).`,
+    });
+    await loadData();
+  };
+
+  const handleDeleteEmail = async (email: EmailDetail) => {
+    await deleteEmail(email.id);
+    setNotice({
+      type: "success",
+      message: `Deleted email "${email.subject}".`,
     });
     await loadData();
   };
@@ -412,6 +421,7 @@ export function EmailsPage({ onNavigate }: EmailsPageProps) {
           applications={applications}
           onClose={() => setEditingEmail(null)}
           onSave={handleSaveReassignment}
+          onDelete={handleDeleteEmail}
         />
       )}
     </div>
