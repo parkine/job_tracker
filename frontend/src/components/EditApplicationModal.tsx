@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, GitMerge, Trash2, X } from "lucide-react";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 import type { Application, ApplicationUpdate } from "../types";
 import {
   ApplicationFormFields,
@@ -44,6 +45,8 @@ export function EditApplicationModal({
   const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEscapeKey(onClose, saving || merging || deleting);
 
   const updateField = <K extends keyof ApplicationFormValues>(
     field: K,

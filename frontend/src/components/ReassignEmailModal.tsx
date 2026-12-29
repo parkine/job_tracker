@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Link2, Trash2, X } from "lucide-react";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 import type { Application, EmailCategory, EmailDetail, EmailUpdate } from "../types";
 import { ApplicationPicker } from "./ApplicationPicker";
 
@@ -33,6 +34,8 @@ export function ReassignEmailModal({
   const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEscapeKey(onClose, saving || deleting);
 
   const sortedApps = useMemo(() => {
     const curCompany = (email.application_company ?? "").toLowerCase();

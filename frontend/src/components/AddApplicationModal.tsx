@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { AlertCircle, Plus, X } from "lucide-react";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 import type { ApplicationCreate } from "../types";
 import {
   ApplicationFormFields,
@@ -35,6 +36,8 @@ export function AddApplicationModal({ onClose, onCreate }: AddApplicationModalPr
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEscapeKey(onClose, saving);
 
   const updateField = <K extends keyof ApplicationFormValues>(
     field: K,
