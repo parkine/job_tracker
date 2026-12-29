@@ -106,6 +106,10 @@ This log documents key design decisions made during the 3-day rapid prototype sp
   3. Added deterministic `_companies_match` normalization in `sync_service.py` (stripping apostrophes, punctuation, legal suffixes like `Inc.`/`LLC`, and matching specific whole-token prefixes like `"Navy Federal"` → `"Navy Federal Credit Union"`).
 - **Trade-off:** Eliminates missed stacked replies, duplicate company variants (`"Papa John's"` vs `"Papa Johns"`), and collapsed multi-requisition postings while keeping matching fast, deterministic, and zero-LLM-cost.
 
+### 20. Orphan Follow-Up Human-in-the-Loop Flagging (Without Overfit Role Heuristics)
+- **Decision:** Kept role matching universal and conservative (exact `(company, job_id)` / `(company, role)` plus `role="Unknown"` linking when uniquely 1 row exists for that company—avoiding domain-specific stop-word lists or fuzzy role merging). Whenever an `Assessment`, `Interview`, or `Rejected` email creates a brand-new row with no matching prior `Applied` application, it is automatically flagged `needs_review = True` while preserving its extracted stage, and auto-clears if the matching `Applied` email arrives in a later incremental batch.
+- **Trade-off:** Avoids brittle, overfit fuzzy role heuristics that could falsely merge distinct roles, instead surfacing unmatched follow-up stages cleanly to the human-in-the-loop review queue for one-click merge or reassignment.
+
 
 
 
