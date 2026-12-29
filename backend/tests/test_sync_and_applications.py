@@ -783,9 +783,15 @@ def test_company_name_normalization_merges_punctuation_and_suffix_variants(test_
     assert _companies_match("Papa John’s International, Inc.", "Papa Johns")
     assert _companies_match("Harbor Credit Union", "Harbor Credit Union LLC")
     assert _companies_match("Navy Federal", "Navy Federal Credit Union")
+    assert _companies_match("Disney", "The Walt Disney Company")
+    assert _companies_match("Disney", "Walt Disney")
+    assert _companies_match("Walt Disney", "The Walt Disney Company")
+    assert _companies_match("Disney", "Walt Disney World")
     assert _companies_match("7-Eleven", "7 Eleven")
     assert not _companies_match("Stripe", "Northstar AI")
     assert not _companies_match("AI", "Airbnb")
+    assert not _companies_match("Global", "Global Payments")
+    assert not _companies_match("Health", "Beacon Health")
 
     client, _ = test_client_and_session
     emails = [
