@@ -68,3 +68,8 @@ def test_sanitize_email_preserves_full_portal_uuid_path_and_safe_routing_params(
     assert "secret999" not in cleaned
     assert "utm_source" not in cleaned
     assert "..." not in cleaned
+
+    # Extended street suffixes (e.g., Row, Plaza, Highway) are also redacted.
+    addr_cleaned = sanitize_email_text("Office: 3000 Directors Row, Austin, TX 78701")
+    assert "3000 Directors Row" not in addr_cleaned
+    assert "[REDACTED_ADDRESS]" in addr_cleaned
