@@ -249,3 +249,22 @@ def test_update_email_category_only_and_404_cases(client_and_db) -> None:
         json={"application_id": 99999},
     )
     assert missing_app.status_code == 404
+
+
+def test_delete_email_removes_row_and_handles_404(client_and_db) -> None:
+    client, _ = client_and_db
+    ids = _seed_apps_and_emails(client_and_db[1])
+
+    del_resp = client.delete(f"/api/emails/{ids['e3_id']}")
+    assert del_resp.status_code == 204
+
+    # Second delete returns 404
+    assert client.delete(f"/api/emails/{ids['e3_id']}").status_code == 404
+
+    # Remaining emails list excludes deleted email while parent application stays intact
+    remaining = client.get("/api/emails").json()
+    assert ids["e3_id"] not in [e["id"] for e in remaining]
+    assert len(remaining) == 2
+
+    apps = client.get("/api/applications").json()
+    assert any(a["id"] == ids["app_b_id"] for a in apps)
