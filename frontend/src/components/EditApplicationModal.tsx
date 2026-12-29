@@ -1,10 +1,11 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, ChevronDown, GitMerge, Search, Trash2, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, GitMerge, Trash2, X } from "lucide-react";
 import type { Application, ApplicationUpdate } from "../types";
 import {
   ApplicationFormFields,
   type ApplicationFormValues,
 } from "./ApplicationFormFields";
+import { ApplicationPicker } from "./ApplicationPicker";
 
 interface EditApplicationModalProps {
   application: Application;
@@ -38,8 +39,6 @@ export function EditApplicationModal({
   });
   const [markReviewed, setMarkReviewed] = useState(application.needs_review);
   const [mergeTargetId, setMergeTargetId] = useState<number | null>(null);
-  const [mergePickerOpen, setMergePickerOpen] = useState(false);
-  const [mergeQuery, setMergeQuery] = useState("");
   const [merging, setMerging] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -64,22 +63,6 @@ export function EditApplicationModal({
         return a.company.localeCompare(b.company);
       });
   }, [allApplications, application.id, application.role]);
-
-  const filteredMergeCandidates = useMemo(() => {
-    const q = mergeQuery.trim().toLowerCase();
-    if (!q) return mergeCandidates;
-    return mergeCandidates.filter(
-      (a) =>
-        a.company.toLowerCase().includes(q) ||
-        a.role.toLowerCase().includes(q) ||
-        (a.job_id ?? "").toLowerCase().includes(q)
-    );
-  }, [mergeCandidates, mergeQuery]);
-
-  const selectedMergeTarget = useMemo(
-    () => mergeCandidates.find((a) => a.id === mergeTargetId) ?? null,
-    [mergeCandidates, mergeTargetId]
-  );
 
   const handleMergeClick = async () => {
     if (!mergeTargetId) return;
@@ -234,94 +217,27 @@ export function EditApplicationModal({
                 </span>{" "}
                 into the selected target application, then removes this duplicate row.
               </p>
-              <div className="mt-2.5 space-y-2">
-                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start">
-                  <button
-                    type="button"
-                    onClick={() => setMergePickerOpen((open) => !open)}
-                    className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-left text-xs text-slate-800 hover:bg-amber-50/40 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                  >
-                    <span className="min-w-0 flex-1">
-                      {selectedMergeTarget ? (
-                        <span className="block break-words">
-                          <span className="font-semibold text-slate-900">
-                            {selectedMergeTarget.company}
-                          </span>{" "}
-                          <span className="text-slate-500">({selectedMergeTarget.status})</span>
-                          <span className="block line-clamp-2 text-[11px] text-slate-600">
-                            {selectedMergeTarget.role}
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="text-slate-500">Select target application...</span>
-                      )}
-                    </span>
-                    <ChevronDown
-                      className={`h-4 w-4 shrink-0 text-slate-400 transition ${
-                        mergePickerOpen ? "rotate-180" : ""
-                      }`}
-                    />
-                  </button>
+              <div className="mt-2.5 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start">
+                <ApplicationPicker
+                  applications={mergeCandidates}
+                  selectedId={mergeTargetId}
+                  onChange={setMergeTargetId}
+                  placeholder="Select target application..."
+                  ariaLabel="Select target application to merge into"
+                  tone="amber"
+                  dropdownMode="inline"
+                  disabled={merging || saving}
+                />
 
-                  <button
-                    type="button"
-                    disabled={!mergeTargetId || merging || saving}
-                    onClick={() => void handleMergeClick()}
-                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <GitMerge className="h-3.5 w-3.5" />
-                    {merging ? "Merging..." : "Merge Row"}
-                  </button>
-                </div>
-
-                {mergePickerOpen && (
-                  <div className="overflow-hidden rounded-lg border border-amber-300 bg-white shadow-sm">
-                    <div className="relative border-b border-slate-200 p-2">
-                      <Search className="pointer-events-none absolute left-4 top-4 h-3.5 w-3.5 text-slate-400" />
-                      <input
-                        type="text"
-                        value={mergeQuery}
-                        onChange={(e) => setMergeQuery(e.target.value)}
-                        placeholder="Filter by company, role, or job ID..."
-                        className="w-full rounded-md border border-slate-200 py-1.5 pl-7 pr-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                      />
-                    </div>
-                    <div className="max-h-44 divide-y divide-slate-100 overflow-y-auto">
-                      {filteredMergeCandidates.length === 0 ? (
-                        <div className="px-3 py-3 text-center text-xs text-slate-500">
-                          No matching applications.
-                        </div>
-                      ) : (
-                        filteredMergeCandidates.map((cand) => {
-                          const selected = cand.id === mergeTargetId;
-                          return (
-                            <button
-                              key={cand.id}
-                              type="button"
-                              onClick={() => {
-                                setMergeTargetId(cand.id);
-                                setMergePickerOpen(false);
-                              }}
-                              className={`block w-full px-3 py-2 text-left text-xs transition hover:bg-amber-50 ${
-                                selected ? "bg-amber-100/70" : "bg-white"
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-slate-900">{cand.company}</span>
-                                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-                                  {cand.status}
-                                </span>
-                              </div>
-                              <div className="mt-0.5 line-clamp-2 break-words text-[11px] text-slate-600">
-                                {cand.role}
-                              </div>
-                            </button>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  disabled={!mergeTargetId || merging || saving}
+                  onClick={() => void handleMergeClick()}
+                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3.5 text-xs font-semibold text-white shadow-sm hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <GitMerge className="h-3.5 w-3.5" />
+                  {merging ? "Merging..." : "Merge Row"}
+                </button>
               </div>
             </div>
           )}
